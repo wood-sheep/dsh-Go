@@ -28,6 +28,8 @@ jobs:
       FLUTTER_STORAGE_BASE_URL: https://storage.googleapis.com
       PUB_HOSTED_URL: https://pub.dev
       SYSTEM_IMAGE: skip
+      BASE_APK_URL: https://github.com/ccch1mneyyy/dsh-go/releases/download/v1.6.1/dsh-go-1.6.1-arm64.apk
+      BASE_APK_SHA256: e36c1c0e1830cd418c735034b40efe64ac64de705dbf643615d3a401db3ee676
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,10 +43,15 @@ jobs:
       - name: Install Android and Flutter toolchain
         run: bash tooling/setup-toolchain.sh
 
-      - name: Build the arm64 runtime
+      - name: Stage the verified official runtime
         run: |
-          source tooling/env.sh
-          bash runtime/build-runtime.sh arm64-v8a
+          curl -fL --retry 3 --retry-all-errors -o /tmp/dsh-base.apk "$BASE_APK_URL"
+          echo "$BASE_APK_SHA256  /tmp/dsh-base.apk" | sha256sum -c -
+          (cd runtime/droidspaces/broker && sh build.sh /tmp/libdroidspacesbroker.so)
+          python3 tooling/stage_runtime_from_apk.py \
+            /tmp/dsh-base.apk arm64-v8a /tmp/libdroidspacesbroker.so \
+            --out runtime/out/arm64-v8a
+          python3 -I tooling/check_runtime_bundle.py arm64
 
       - name: Build the APK
         env:
