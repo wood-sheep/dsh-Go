@@ -58,7 +58,7 @@ jobs:
           DSH_BETA_TOKEN_FILE: ''
         run: |
           source tooling/env.sh
-          bash tooling/build-apk.sh -f arm64 --side --keep-daemon
+          bash tooling/build-apk.sh -f arm64 --side --no-companion --keep-daemon
 
       - name: Checksums
         run: |
