@@ -7,6 +7,7 @@ import io.github.ccch1mneyyy.dsh_app.performance.PerformancePolicy
 import android.content.Intent
 import android.net.LinkProperties
 import android.os.Build
+import android.util.Base64
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -19,6 +20,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillValidation
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillProblem
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillRoute
 import java.io.File
+import java.security.SecureRandom
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 
@@ -27,7 +29,7 @@ import java.util.concurrent.Executors
  * failure detection / safe mode around it.
  * The Flutter plugin and the foreground service both talk to this singleton.
  */
-class RuntimeController private constructor(private val app: Context) : DshProcess.Listener {
+class RuntimeController private constructor(private val app: Context) : EngineProcess.Listener {
 
     enum class Phase(val wire: String) {
         NOT_INSTALLED("notInstalled"), INSTALLING("installing"), INSTALLED("installed"),
@@ -70,8 +72,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
     }
 
     val manifest: RuntimeManifest by lazy { RuntimeManifest.load(app) }
-    private val installer by lazy { RuntimeInstaller(app, manifest, ::note) }
-    @Volatile private var process: DshProcess? = null
+    private val prootInstaller by lazy { RuntimeInstaller(app, manifest, ::note) }
+    private val droidspacesInstaller by lazy { RuntimeInstaller(app, manifest, ::note, storageName = "runtime-droidspaces") }
+    private val installer: RuntimeInstaller get() = if (droidspacesEngineEnabled()) droidspacesInstaller else prootInstaller
+    @Volatile private var process: EngineProcess? = null
     @Volatile private var lastLaunch: LaunchDiagnostics? = null
     /** The start in progress is turning PRoot's fake hard links into real files (see [L2sMigration]). */
     @Volatile private var tidyingFiles = false
@@ -166,6 +170,8 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         "healthyAt" to healthyAt,
         "networkBlocked" to networkAccess.isBlocked,
         "networkBlockedAt" to networkAccess.blockedAt,
+        "droidspacesEngineEnabled" to droidspacesEngineEnabled(),
+        "droidspacesEngineActive" to (process?.executionMode == "droidspaces"),
         "directEngineEnabled" to directEngine().enabled,
         "directEngineAvailable" to directEngineAvailable(),
         "directEngineActive" to (process?.executionMode == "direct"),
@@ -181,6 +187,16 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         "launchFailureReason" to lastLaunch?.failureReason,
         "tidyingFiles" to tidyingFiles,
     )
+
+    private fun droidspacesEngineEnabled(): Boolean = prefs.getBoolean(K_DROIDSPACES_ENGINE, false)
+
+    private fun ensureDroidspacesBrokerToken() {
+        if (!prefs.getString(DroidspacesRootTransport.TOKEN_KEY, null).isNullOrEmpty()) return
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        val token = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        prefs.edit().putString(DroidspacesRootTransport.TOKEN_KEY, token).apply()
+    }
 
     private fun directEngine() = DirectLaunch.Preference(
         saved = if (prefs.contains(K_DIRECT_ENGINE)) prefs.getBoolean(K_DIRECT_ENGINE, false) else null,
@@ -211,11 +227,38 @@ class RuntimeController private constructor(private val app: Context) : DshProce
      * An App-local option, on by default; a running process never changes its execution world.
      * Any explicit choice also forgets an earlier failed Direct launch, so turning it on tries again.
      */
+    internal fun installDroidspacesBroker(onDone: (Map<String, Any?>, Throwable?) -> Unit) {
+        ensureDroidspacesBrokerToken()
+        worker.execute {
+            val result = runCatching { DroidspacesBrokerInstaller.install(app) }
+            main.post { onDone(result.getOrDefault(emptyMap()), result.exceptionOrNull()) }
+        }
+    }
+
+    /** Selects an isolated Droidspaces installation; never rewrites the proot runtime. */
+    @Synchronized fun setDroidspacesEngine(enabled: Boolean) {
+        check(process == null && phase !in setOf(Phase.STARTING, Phase.RUNNING, Phase.STOPPING, Phase.INSTALLING) && !resetting) { "stop the engine before changing its launch method" }
+        if (enabled) ensureDroidspacesBrokerToken()
+        val edit = prefs.edit().putBoolean(K_DROIDSPACES_ENGINE, enabled)
+        if (enabled) {
+            edit.putBoolean(K_DIRECT_ENGINE, false)
+            edit.putBoolean(K_TAWC_ENGINE, false)
+        }
+        edit.apply()
+        baseUrl = null
+        token = null
+        phase = if (installer.isCurrent()) Phase.INSTALLED else Phase.NOT_INSTALLED
+        emitStatus()
+    }
+
     @Synchronized fun setDirectEngine(enabled: Boolean) {
         check(process == null && phase !in setOf(Phase.STARTING, Phase.RUNNING, Phase.STOPPING, Phase.INSTALLING) && !resetting) { "stop the engine before changing its launch method" }
         check(!enabled || directEngineAvailable()) { "this bundled runtime does not support direct launch" }
         val edit = prefs.edit().putBoolean(K_DIRECT_ENGINE, enabled).remove(K_DIRECT_FAILED)
-        if (enabled) edit.putBoolean(K_TAWC_ENGINE, false)
+        if (enabled) {
+            edit.putBoolean(K_TAWC_ENGINE, false)
+            edit.putBoolean(K_DROIDSPACES_ENGINE, false)
+        }
         edit.apply()
         emitStatus()
     }
@@ -228,7 +271,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         check(process == null && phase !in setOf(Phase.STARTING, Phase.RUNNING, Phase.STOPPING, Phase.INSTALLING) && !resetting) { "stop the engine before changing its launch method" }
         check(!enabled || tawcEngineUnavailable() == null) { "this build does not include tawcroot" }
         val edit = prefs.edit().putBoolean(K_TAWC_ENGINE, enabled).remove(K_TAWC_FAILED)
-        if (enabled) edit.putBoolean(K_DIRECT_ENGINE, false)
+        if (enabled) {
+            edit.putBoolean(K_DIRECT_ENGINE, false)
+            edit.putBoolean(K_DROIDSPACES_ENGINE, false)
+        }
         edit.apply()
         emitStatus()
     }
@@ -590,7 +636,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         setPhase(Phase.STARTING)
         timeline.requested()
         worker.execute {
-            var launched: DshProcess? = null
+            var launched: EngineProcess? = null
             var siwcStore: SiwcStoreBridge? = null
             try {
                 try {
@@ -645,29 +691,31 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 // startProcess advances runGen under this same monitor. Publish only while
                 // this queued launch still owns that generation; once published, its non-null
                 // process prevents another start from advancing the generation underneath it.
+                val processListener = object : EngineProcess.Listener by this@RuntimeController {
+                    override fun onExit(source: EngineProcess, code: Int, expected: Boolean) {
+                        launchStore?.close()
+                        this@RuntimeController.onExit(source, code, expected)
+                    }
+
+                    override fun onLog(line: String, stream: String, storageLine: String) {
+                        if (stream != "system") {
+                            synchronized(runTail) {
+                                if (gen == runGen) {
+                                    runTail.addLast(storageLine)
+                                    while (runTail.size > CrashClassifier.TAIL_LINES) runTail.removeFirst()
+                                }
+                            }
+                        }
+                        this@RuntimeController.onLog(line, stream, storageLine)
+                    }
+                }
                 val p = synchronized(this@RuntimeController) {
                     if (stopGen >= gen || gen != runGen) null
-                    else DshProcess(
-                        app, manifest, installer.rootfs,
-                        object : DshProcess.Listener by this@RuntimeController {
-                            override fun onExit(source: DshProcess, code: Int, expected: Boolean) {
-                                launchStore?.close()
-                                this@RuntimeController.onExit(source, code, expected)
-                            }
-
-                            override fun onLog(line: String, stream: String, storageLine: String) {
-                                if (stream != "system") {
-                                    synchronized(runTail) {
-                                        if (gen == runGen) {
-                                            runTail.addLast(storageLine)
-                                            while (runTail.size > CrashClassifier.TAIL_LINES) runTail.removeFirst()
-                                        }
-                                    }
-                                }
-                                this@RuntimeController.onLog(line, stream, storageLine)
-                            }
-                        },
-                    ).also {
+                    else (if (droidspacesEngineEnabled()) {
+                        DroidspacesProcess(app, manifest, installer.rootfs, processListener)
+                    } else {
+                        DshProcess(app, manifest, installer.rootfs, processListener)
+                    }).also {
                         launched = it
                         lastLaunch = it.launchDiagnostics
                         process = it
@@ -685,6 +733,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                     // SafeMode.prepare writes its own briefing; leave the original home untouched.
                     if (!safe) GuestSetup.writeAgentsMd(
                         installer.rootfs, storage, phone && PhoneControl.switchedOn(app), pendingVisualReplies, actualDirect,
+                        droidspacesEngine = p is DroidspacesProcess,
                         nativeLocale = if (AppStrings.isEnglish(app)) "en" else "zh-CN",
                     )
                 }
@@ -1095,7 +1144,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
 
     private fun notice(text: String) = emit(mapOf("type" to "notice", "text" to text))
 
-    // DshProcess.Listener
+    // EngineProcess.Listener
 
     override fun onLog(line: String, stream: String, storageLine: String) {
         log(line, stream, storageLine)
@@ -1107,7 +1156,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         emitStatus()
     }
 
-    override fun onStartupFailure(source: DshProcess) {
+    override fun onStartupFailure(source: EngineProcess) {
         // failStart holds the process monitor; stopProcess takes controller -> process.
         // Never take the controller monitor synchronously on that callback thread.
         main.post {
@@ -1131,7 +1180,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         return true
     }
 
-    @Synchronized override fun onReady(source: DshProcess, baseUrl: String, token: String) {
+    @Synchronized override fun onReady(source: EngineProcess, baseUrl: String, token: String) {
         // A late report from a stopped or replaced process.
         if (source !== process || phase == Phase.STOPPING || source.startupError != null ||
             stopGen >= runGen || resetting) return
@@ -1166,7 +1215,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         }, SafePolicy.HEALTHY_MS)
     }
 
-    @Synchronized override fun onExit(source: DshProcess, code: Int, expected: Boolean) {
+    @Synchronized override fun onExit(source: EngineProcess, code: Int, expected: Boolean) {
         if (source !== process) return
         try {
             if (source.startupError != null) source.launchDiagnostics.failed("startFailed")
@@ -1311,6 +1360,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         private const val K_WORKSPACE_RECOVERY = "workspaceRecovery"
         private const val K_SERVICE_RECOVERY = "serviceRecoveryOptions"
         private const val K_DIRECT_ENGINE = "directEngine"
+        private const val K_DROIDSPACES_ENGINE = "droidspacesEngine"
         /** Runtime version Direct failed to launch with (see [SafePolicy.directLaunchFailed]). */
         private const val K_DIRECT_FAILED = "directEngineFailedRuntime"
         private const val K_TAWC_ENGINE = "tawcEngine"

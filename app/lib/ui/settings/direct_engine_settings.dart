@@ -43,6 +43,12 @@ class _DirectEngineSettingsState extends ConsumerState<DirectEngineSettings> {
     final tawcFailed = fallback == 'tawcrootFailed';
     final tawcEnabled =
         runtime.loaded && stopped && !_saving && (status.tawcEngineAvailable || status.tawcEngineEnabled);
+    final droidspacesEnabled = runtime.loaded && stopped && !_saving;
+    final droidspacesHint = !stopped
+        ? l10n.phoneDirectStopFirst
+        : status.droidspacesEngineEnabled && status.installedVersion == null
+        ? '${l10n.commonInstall} · Droidspaces'
+        : 'Droidspaces 7.2+ · Root';
     final tawcHint = !status.tawcEngineAvailable
         ? l10n.phoneTawcUnavailable
         : tawcFailed && !status.tawcEngineEnabled
@@ -82,6 +88,12 @@ class _DirectEngineSettingsState extends ConsumerState<DirectEngineSettings> {
             onTap: enabled ? () => _change(false) : null,
           ),
         SettingsSwitchTile(
+          title: 'Droidspaces',
+          subtitle: droidspacesHint,
+          value: status.droidspacesEngineEnabled,
+          onChanged: droidspacesEnabled ? _changeDroidspaces : null,
+        ),
+        SettingsSwitchTile(
           title: l10n.phoneDirectEngine,
           subtitle: hint,
           value: status.directEngineEnabled,
@@ -95,6 +107,18 @@ class _DirectEngineSettingsState extends ConsumerState<DirectEngineSettings> {
         ),
       ],
     );
+  }
+
+  Future<void> _changeDroidspaces(bool value) async {
+    setState(() => _saving = true);
+    try {
+      if (value) await ref.read(runtimeBridgeProvider).installDroidspacesBroker();
+      await ref.read(runtimeBridgeProvider).setDroidspacesEngine(value);
+    } catch (_) {
+      if (mounted) showBriefNotice(context, context.l10n.phoneDirectChangeFailed);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _changeTawc(bool value) async {

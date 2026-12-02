@@ -1,0 +1,64 @@
+name: Droidspaces test APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'droidspaces-*'
+      - 'feature/droidspaces-*'
+    paths:
+      - 'app/**'
+      - 'runtime/**'
+      - 'tooling/**'
+      - '.github/workflows/droidspaces-apk.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: droidspaces-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Go for the Droidspaces broker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y golang-go
+
+      - name: Install Android and Flutter toolchain
+        run: bash tooling/setup-toolchain.sh
+
+      - name: Build the arm64 runtime
+        run: |
+          source tooling/env.sh
+          bash runtime/build-runtime.sh arm64-v8a
+
+      - name: Build the APK
+        env:
+          DSH_BETA_TOKEN_FILE: ''
+        run: |
+          source tooling/env.sh
+          bash tooling/build-apk.sh -f arm64 --keep-daemon
+
+      - name: Checksums
+        run: |
+          cd app/build/app/outputs/flutter-apk
+          sha256sum app-arm64-release.apk > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: droidspaces-test-apk-arm64
+          path: |
+            app/build/app/outputs/flutter-apk/app-arm64-release.apk
+            app/build/app/outputs/flutter-apk/SHA256SUMS
+            runtime/droidspaces/compatibility.json
+          retention-days: 14
+          if-no-files-found: error

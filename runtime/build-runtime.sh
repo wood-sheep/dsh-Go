@@ -20,7 +20,7 @@
 #     or base-<abi>.tar.xz + engine-<abi>.tar.xz when RUNTIME_LAYERS=1
 #   runtime/out/<abi>/assets/runtime/manifest.json      (versions, hashes, launch template)
 #   runtime/out/<abi>/assets/runtime/licenses/...
-#   runtime/out/<abi>/jniLibs/<abi>/lib{proot,proot-loader,talloc,android-shmem}.so
+#   runtime/out/<abi>/jniLibs/<abi>/lib{proot,proot-loader,talloc,android-shmem,droidspacesbroker}.so
 #   runtime/out/<abi>/build-report.json                  (ELF audit, pruned files, warnings)
 #   runtime/out/<abi>/debug/<runtimeVersion>/...         (Node/ORT with DWARF; not packaged)
 #   runtime/out/manifest.json                            (index of all built ABIs)
@@ -379,10 +379,10 @@ PYEOF
 # per-ABI build
 # ---------------------------------------------------------------------------
 build_abi() {
-  local abi="$1" ubuntu_arch node_arch npm_cpu termux_arch elf_name
+  local abi="$1" ubuntu_arch node_arch npm_cpu termux_arch elf_name goarch
   case "$abi" in
-    arm64-v8a) ubuntu_arch=arm64; node_arch=arm64; npm_cpu=arm64; termux_arch=aarch64; elf_name="ARM aarch64" ;;
-    x86_64)    ubuntu_arch=amd64; node_arch=x64;   npm_cpu=x64;   termux_arch=x86_64;  elf_name="x86-64" ;;
+    arm64-v8a) ubuntu_arch=arm64; node_arch=arm64; npm_cpu=arm64; termux_arch=aarch64; elf_name="ARM aarch64"; goarch=arm64 ;;
+    x86_64)    ubuntu_arch=amd64; node_arch=x64;   npm_cpu=x64;   termux_arch=x86_64;  elf_name="x86-64"; goarch=amd64 ;;
     *) die "unknown ABI $abi (use arm64-v8a or x86_64)" ;;
   esac
   log "=== $abi ==="
@@ -413,6 +413,9 @@ build_abi() {
   cp "$tprefix/libexec/proot/loader"       "$jni/libproot-loader.so"
   cp "$tprefix/lib/libtalloc.so.$TALLOC_VERSION" "$jni/libtalloc.so"
   cp "$tprefix/lib/libandroid-shmem.so"    "$jni/libandroid-shmem.so"
+  command -v go >/dev/null 2>&1 || die "Go 1.22+ is required for the Droidspaces broker"
+  (cd "$HERE/droidspaces/broker" && CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+    go build -trimpath -ldflags "-s -w -X main.buildVersion=$RUNTIME_REVISION" -o "$jni/libdroidspacesbroker.so" .)
   local orig_proot orig_talloc
   orig_proot="$(sha256 "$jni/libproot.so")"; orig_talloc="$(sha256 "$jni/libtalloc.so")"
   # APKs can only carry lib*.so, so the DT_NEEDED/SONAME "libtalloc.so.2" becomes "libtalloc.so".
@@ -445,6 +448,17 @@ for name, (pkg, ver, deb, inner, patch, orig) in src.items():
         "machine": e["machine"], "type": e["type"], "needed": e.get("needed"),
         "soname": e.get("soname"), "minLoadAlign": e["minLoadAlign"],
     }
+name = "libdroidspacesbroker.so"
+path = os.path.join(jni, name)
+e = info[path]
+res[name] = {
+    "sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
+    "bytes": os.path.getsize(path),
+    "source": "dsh-go runtime/droidspaces/broker $RUNTIME_REVISION (Go cross build)",
+    "patch": None, "originalSha256": None,
+    "machine": e["machine"], "type": e["type"], "needed": e.get("needed"),
+    "soname": e.get("soname"), "minLoadAlign": e["minLoadAlign"],
+}
 json.dump(res, open(out, "w"), indent=2)
 PYEOF
   # licenses for the native bits

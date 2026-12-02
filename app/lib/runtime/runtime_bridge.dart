@@ -195,6 +195,8 @@ class RuntimeStatus {
     this.healthyAt,
     this.networkBlocked = false,
     this.networkBlockedAt,
+    this.droidspacesEngineEnabled = false,
+    this.droidspacesEngineActive = false,
     this.directEngineEnabled = false,
     this.directEngineAvailable = false,
     this.directEngineActive = false,
@@ -271,6 +273,10 @@ class RuntimeStatus {
   /// When the latest such block started; kept after it lifts.
   final DateTime? networkBlockedAt;
 
+  /// Isolated Droidspaces backend; unknown/older runtimes remain on the default path.
+  final bool droidspacesEngineEnabled;
+  final bool droidspacesEngineActive;
+
   /// App-local launch option. Unknown/older runtimes remain on the default path.
   final bool directEngineEnabled;
   final bool directEngineAvailable;
@@ -305,6 +311,8 @@ class RuntimeStatus {
   final bool continuedRun;
 
   Map<String, Object?> get launchDiagnostics => {
+    'droidspacesEngineEnabled': droidspacesEngineEnabled,
+    'droidspacesEngineActive': droidspacesEngineActive,
     'directEngineEnabled': directEngineEnabled,
     'directEngineAvailable': directEngineAvailable,
     'directEngineActive': directEngineActive,
@@ -363,6 +371,8 @@ class RuntimeStatus {
       final num ms => DateTime.fromMillisecondsSinceEpoch(ms.toInt()),
       _ => null,
     },
+    droidspacesEngineEnabled: map['droidspacesEngineEnabled'] == true,
+    droidspacesEngineActive: map['droidspacesEngineActive'] == true,
     directEngineEnabled: map['directEngineEnabled'] == true,
     directEngineAvailable: map['directEngineAvailable'] == true,
     directEngineActive: map['directEngineActive'] == true,
@@ -694,7 +704,12 @@ class RuntimeBridge {
   Future<void> setWorkspaceRecovery(bool enabled) =>
       _methods.invokeMethod<void>('setWorkspaceRecovery', {'enabled': enabled});
 
+  /// Explicit privileged setup; never runs as a side effect of selecting the backend.
+  Future<Map<Object?, Object?>> installDroidspacesBroker() async =>
+      await _methods.invokeMapMethod<Object?, Object?>('installDroidspacesBroker') ?? const {};
+
   /// Takes effect on the next start; native code rejects changes while active.
+  Future<void> setDroidspacesEngine(bool enabled) => _methods.invokeMethod<void>('setDroidspacesEngine', {'enabled': enabled});
   Future<void> setDirectEngine(bool enabled) => _methods.invokeMethod<void>('setDirectEngine', {'enabled': enabled});
   Future<void> setTawcEngine(bool enabled) => _methods.invokeMethod<void>('setTawcEngine', {'enabled': enabled});
 

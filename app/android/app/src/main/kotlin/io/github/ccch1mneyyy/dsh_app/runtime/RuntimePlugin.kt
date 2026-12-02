@@ -193,6 +193,17 @@ class RuntimePlugin :
                     )
                 }
             }
+            "installDroidspacesBroker" -> controller.installDroidspacesBroker { status, error ->
+                if (error == null) result.success(status) else result.error("droidspaces_broker_install_failed", error.message, null)
+            }
+            "setDroidspacesEngine" -> {
+                try {
+                    controller.setDroidspacesEngine(call.argument<Boolean>("enabled") == true)
+                    result.success(null)
+                } catch (error: IllegalStateException) {
+                    result.error("launch_method_unavailable", error.message, null)
+                }
+            }
             "setDirectEngine" -> {
                 try {
                     controller.setDirectEngine(call.argument<Boolean>("enabled") == true)

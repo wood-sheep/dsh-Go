@@ -1,0 +1,39 @@
+name: Droidspaces backend
+
+on:
+  push:
+    paths:
+      - 'runtime/droidspaces/**'
+      - 'app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/Droidspaces*.kt'
+      - 'app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/Droidspaces*.kt'
+      - '.github/workflows/droidspaces.yml'
+  pull_request:
+    paths:
+      - 'runtime/droidspaces/**'
+      - 'app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/Droidspaces*.kt'
+      - 'app/android/app/src/test/kotlin/io/github/ccch1mneyyy/dsh_app/runtime/Droidspaces*.kt'
+      - '.github/workflows/droidspaces.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  broker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache-dependency-path: runtime/droidspaces/broker/go.mod
+      - name: Check formatting
+        working-directory: runtime/droidspaces/broker
+        run: test -z "$(gofmt -l *.go)"
+      - name: Test
+        working-directory: runtime/droidspaces/broker
+        run: go test ./...
+      - name: Cross build
+        working-directory: runtime/droidspaces/broker
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /tmp/dsh-droidspacesd-arm64 .
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /tmp/dsh-droidspacesd-amd64 .

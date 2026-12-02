@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "brokerProtocol": 1,
+  "backend": {
+    "name": "Droidspaces",
+    "version": "7.2.0",
+    "releaseCommit": "cdadb9eb5d0f86aacffff60776333e6f6b73a30a",
+    "executable": "/data/local/Droidspaces/bin/droidspaces",
+    "sha256": {
+      "aarch64": "54dac6cc9cdc18a9cc61eeaaf7587c25dadd65e20e544a4f470e4b77c9e5db07"
+    }
+  },
+  "requiredCommands": ["version", "mode", "check", "show", "info", "pid", "start", "stop", "run"],
+  "requiredCustomInit": "/var/lib/dsh-app/droidspaces-init",
+  "network": "host",
+  "unsupportedOptions": [
+    "--selinux-permissive",
+    "--hw-access",
+    "--privileged",
+    "--disable-ipv6"
+  ],
+  "notes": "JSON booleans are numeric 0/1; unknown keys are ignored. Container readiness never implies DSH readiness."
+}

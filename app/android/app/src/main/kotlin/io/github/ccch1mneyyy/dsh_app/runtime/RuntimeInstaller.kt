@@ -33,15 +33,20 @@ class RuntimeInstaller(
     private val manifest: RuntimeManifest,
     private val onLog: (String) -> Unit,
     private val sync: () -> Unit = ::syncFilesystems,
+    storageName: String = "runtime",
 ) {
-    val baseDir = File(context.filesDir, "runtime")
+    val baseDir = File(context.filesDir, storageName)
     val rootfs = File(baseDir, "rootfs")
     private val versionFile = File(baseDir, "rootfs.version")
     private val staging = File(baseDir, "staging")
-    private val retiredDir = File(context.filesDir, "runtime.reset")
-    private val keepDir = File(context.filesDir, "runtime-keep")
+    private val retiredDir = File(context.filesDir, "$storageName.reset")
+    private val keepDir = File(context.filesDir, "$storageName-keep")
 
     private val engineUpgrade = EngineUpgrade(baseDir, sync)
+
+    init {
+        require(storageName.matches(Regex("[a-z][a-z0-9-]*"))) { "invalid runtime storage name" }
+    }
 
     fun installedVersion(): String? =
         if (!engineUpgrade.isPending() && rootfs.isDirectory && versionFile.isFile) versionFile.readText().trim().ifEmpty { null } else null

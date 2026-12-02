@@ -167,6 +167,7 @@ object GuestSetup {
         phoneControl: Boolean = false,
         visualReplies: Boolean = true,
         directEngine: Boolean = false,
+        droidspacesEngine: Boolean = false,
         nativeLocale: String = "zh-CN",
     ) {
         try {
@@ -179,7 +180,14 @@ object GuestSetup {
                 existing?.startsWith(AGENTS_MARKER) != true) return
             val english = nativeLocale == "en"
             val instructions = if (english) AGENTS_MD_EN else AGENTS_MD
-            val environment = if (directEngine) {
+            val environment = if (droidspacesEngine) {
+                if (english) {
+                    instructions.replace("Ubuntu 24.04 environment (proot, no root required)", "Ubuntu 24.04 container managed by Droidspaces (the Android host requires root)")
+                } else {
+                    // l10n:keep agent prompt
+                    instructions.replace("Ubuntu 24.04 环境里（proot，免 Root）", "Ubuntu 24.04 容器里（Droidspaces，Android 宿主需要 Root，由 DSH Go 管理）")
+                }
+            } else if (directEngine) {
                 val directInstructions = if (english) {
                     instructions.replace(DIRECT_ENVIRONMENT_FROM_EN, DIRECT_ENVIRONMENT_TO_EN)
                 } else {

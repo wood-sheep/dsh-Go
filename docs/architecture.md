@@ -200,7 +200,8 @@ Android/iOS 后台执行的机制、系统回收恢复和三方方案取舍见 [
 | `RuntimePlugin.kt` | `dsh/runtime` + `dsh/runtime/events`：install/start/stop/reset/safe/LKG |
 | `RuntimeController.kt` | 引擎生命周期单例：Phase 状态机、`runGen/stopGen` 运行代、健康/重启决策 |
 | `RuntimeInstaller.kt` | rootfs 安装/升级/reset/保留：`filesDir/runtime/{rootfs,rootfs.version,staging}`；`filesDir/runtime.reset` 与 `filesDir/runtime-keep` 在同级 |
-| `DshProcess.kt` | PRoot/direct/tawc 启动、日志泵与 token 识别、`/proc` 归属清理 |
+| `EngineProcess.kt` / `DshProcess.kt` | 引擎进程接口；PRoot/direct/tawc 启动、日志泵与 token 识别、`/proc` 归属清理 |
+| `DroidspacesProcess.kt` / `DroidspacesCli.kt` / `DroidspacesRootTransport.kt` | 隔离的 Droidspaces 后端、CLI 状态复核与受限控制通道，见 [Droidspaces backend](design/droidspaces-backend.md) |
 | `DshService.kt` | 前台服务：安装/运行/停止、通知、网络回调 |
 | `SafeMode.kt` | 救援 profile 与失败决策（崩溃后自动重启的策略） |
 | `EngineUpgrade.kt` / `RuntimeUpgradeCompatibility.kt` | 分层升级事务（prepare/pending/version/done）与兼容拒绝 |
