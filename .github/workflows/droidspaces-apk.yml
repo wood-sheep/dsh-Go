@@ -23,6 +23,10 @@ jobs:
   arm64:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      FLUTTER_RELEASES_URL: https://storage.googleapis.com/flutter_infra_release/releases
+      FLUTTER_STORAGE_BASE_URL: https://storage.googleapis.com
+      PUB_HOSTED_URL: https://pub.dev
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +50,7 @@ jobs:
           DSH_BETA_TOKEN_FILE: ''
         run: |
           source tooling/env.sh
-          bash tooling/build-apk.sh -f arm64 --keep-daemon
+          bash tooling/build-apk.sh -f arm64 --side --keep-daemon
 
       - name: Checksums
         run: |

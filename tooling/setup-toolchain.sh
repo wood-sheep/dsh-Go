@@ -8,6 +8,7 @@ DEV_ROOT="${DEV_ROOT:-$HOME/dev}"
 [[ $DEV_ROOT == /* ]] || DEV_ROOT="$PWD/$DEV_ROOT"
 FLUTTER_VERSION="${FLUTTER_VERSION:-3.47.7}"
 FLUTTER_SHA256="${FLUTTER_SHA256:-af7455f540df951184c7953fbe3cf884766e7541dacf8571f9f582db03dd6230}"
+FLUTTER_RELEASES_URL="${FLUTTER_RELEASES_URL:-https://storage.flutter-io.cn/flutter_infra_release/releases}"
 CMDLINE_TOOLS_BUILD="${CMDLINE_TOOLS_BUILD:-13114758}"
 SYSTEM_IMAGE="${SYSTEM_IMAGE:-system-images;android-35;google_apis;x86_64}"
 
@@ -26,7 +27,7 @@ download_cached() (
   trap 'rm -f -- "$pending_download"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  curl -fL --retry 3 -o "$pending_download" "$url"
+  curl -fL --retry 3 --retry-all-errors -o "$pending_download" "$url"
   mv -T -- "$pending_download" "$destination"
 )
 
@@ -34,10 +35,10 @@ install_jdk() {
   if [ -x "$JDK_DIR/bin/java" ] && [ ! -f "$JDK_DIR/.dsh-toolchain-incomplete" ]; then log "JDK present"; return; fi
   local base="https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/linux/"
   local name
-  name=$(curl -fsSL "$base" | grep -oE 'OpenJDK17U-jdk_x64_linux_hotspot_[0-9._]+\.tar\.gz' | sort -uV | tail -1)
+  name=$(curl -fsSL --retry 3 --retry-all-errors "$base" | grep -oE 'OpenJDK17U-jdk_x64_linux_hotspot_[0-9._]+\.tar\.gz' | sort -uV | tail -1)
   [ -n "$name" ] || { log "could not find JDK tarball"; return 1; }
   log "JDK: $name"
-  curl -fL --retry 3 -o "$DL/$name" "$base$name"
+  curl -fL --retry 3 --retry-all-errors -o "$DL/$name" "$base$name"
   mkdir -p "$JDK_DIR"
   touch "$JDK_DIR/.dsh-toolchain-incomplete"
   tar -xzf "$DL/$name" -C "$JDK_DIR" --strip-components=1
@@ -48,8 +49,8 @@ install_jdk() {
 install_flutter() {
   if [ -x "$FLUTTER_DIR/bin/flutter" ] && [ ! -f "$FLUTTER_DIR/.dsh-toolchain-incomplete" ]; then log "Flutter present"; return; fi
   local name="flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
-  local url="https://storage.flutter-io.cn/flutter_infra_release/releases/stable/linux/$name"
-  log "Flutter: $name"
+  local url="$FLUTTER_RELEASES_URL/stable/linux/$name"
+  log "Flutter: $name ($url)"
   download_cached "$DL/$name" "$url"
   echo "$FLUTTER_SHA256  $DL/$name" | sha256sum -c -
   mkdir -p "$FLUTTER_DIR"
@@ -81,7 +82,7 @@ done
 export JAVA_HOME="$JDK_DIR"
 export ANDROID_HOME="$SDK_DIR" ANDROID_SDK_ROOT="$SDK_DIR"
 export PATH="$JDK_DIR/bin:$FLUTTER_DIR/bin:$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$SDK_DIR/emulator:$PATH"
-export PUB_HOSTED_URL="https://pub.flutter-io.cn" FLUTTER_STORAGE_BASE_URL="https://storage.flutter-io.cn"
+export PUB_HOSTED_URL="${PUB_HOSTED_URL:-https://pub.flutter-io.cn}" FLUTTER_STORAGE_BASE_URL="${FLUTTER_STORAGE_BASE_URL:-https://storage.flutter-io.cn}"
 
 # Versions Flutter's Gradle plugin defaults to (compileSdk / NDK).
 GRADLE_EXT=$(find "$FLUTTER_DIR/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
@@ -105,8 +106,8 @@ cat > "$(dirname "$0")/env.sh" <<EOF
 export JAVA_HOME="$JDK_DIR"
 export ANDROID_HOME="$SDK_DIR"
 export ANDROID_SDK_ROOT="$SDK_DIR"
-export PUB_HOSTED_URL="https://pub.flutter-io.cn"
-export FLUTTER_STORAGE_BASE_URL="https://storage.flutter-io.cn"
+export PUB_HOSTED_URL="$PUB_HOSTED_URL"
+export FLUTTER_STORAGE_BASE_URL="$FLUTTER_STORAGE_BASE_URL"
 export PATH="$JDK_DIR/bin:$FLUTTER_DIR/bin:$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$SDK_DIR/emulator:\$PATH"
 EOF
 log "done; source tooling/env.sh"

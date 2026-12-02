@@ -45,7 +45,9 @@ Keep the integration on a branch/tag series such as `droidspaces-v0.1.x`, based 
 - the Droidspaces release tag, binary SHA-256 and CLI probe result;
 - the broker protocol version and compatibility JSON hash.
 
-Build the broker from the same commit in CI and publish its source with the APK. A release must include `SHA256SUMS` and the compatibility file; a version bump without a new device verification record is not release-ready. `.github/workflows/droidspaces-apk.yml` builds the full arm64 runtime and a test APK on an x86_64 runner; it is manual-dispatch/fork-branch only and uploads the APK with its checksum. It has not been run in this workspace. The upstream project does not accept external pull requests, so use a maintained fork and keep `upstream` as a remote rather than opening unsolicited PRs.
+Build the broker from the same commit in CI and publish its source with the APK. A release must include `SHA256SUMS` and the compatibility file; a version bump without a new device verification record is not release-ready. `.github/workflows/droidspaces-apk.yml` builds the full arm64 runtime and a test APK on an x86_64 runner; it is manual-dispatch/fork-branch only and uploads the APK with its checksum.
+
+Maintained test fork: <https://github.com/wood-sheep/dsh-Go>, branch `feature/droidspaces-backend`. The integration commit is `9f7baa1` (authorized push). Use the Actions tab or `gh workflow run droidspaces-apk.yml --ref feature/droidspaces-backend` to build the test APK; the first run in this session is tracked as run `46965591520`. The upstream project does not accept external pull requests, so use a maintained fork and keep `upstream` as a remote rather than opening unsolicited PRs.
 
 ## Current verification scope
 
