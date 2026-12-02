@@ -111,6 +111,7 @@ cat > "$(dirname "$0")/env.sh" <<EOF
 export JAVA_HOME="$JDK_DIR"
 export ANDROID_HOME="$SDK_DIR"
 export ANDROID_SDK_ROOT="$SDK_DIR"
+export ANDROID_NDK_HOME="$SDK_DIR/ndk/$NDK_VERSION"
 export PUB_HOSTED_URL="$PUB_HOSTED_URL"
 export FLUTTER_STORAGE_BASE_URL="$FLUTTER_STORAGE_BASE_URL"
 export PATH="$JDK_DIR/bin:$FLUTTER_DIR/bin:$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$SDK_DIR/emulator:\$PATH"
