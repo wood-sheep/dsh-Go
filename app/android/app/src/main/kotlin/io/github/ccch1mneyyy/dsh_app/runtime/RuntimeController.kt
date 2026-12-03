@@ -20,6 +20,7 @@ import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillValidation
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillProblem
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillRoute
 import java.io.File
+import java.nio.file.Files
 import java.security.SecureRandom
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -189,6 +190,7 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
                 "name" to profile.name,
                 "container" to profile.containerName,
                 "active" to (profile.id == profiles.active().id),
+                "external" to profile.external,
                 "installed" to runCatching { droidspacesInstaller(profile).isCurrent() }.getOrDefault(false),
             )
         },
@@ -283,6 +285,52 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
         }
     }
 
+    /** Existing Droidspaces containers whose rootfs carries the DSH Go marker. */
+    fun listExistingDroidspaces(): List<Map<String, Any?>> {
+        val script = """
+            for f in /data/local/Droidspaces/Containers/*/container.config; do
+              [ -f "${'$'}f" ] || continue
+              n=${'$'}(sed -n 's/^name=//p' "${'$'}f" | head -n 1)
+              r=${'$'}(sed -n 's#^rootfs_path=##p' "${'$'}f" | head -n 1)
+              [ -n "${'$'}n" ] && [ -d "${'$'}r/root/.dsh" ] && printf '%s|%s\n' "${'$'}n" "${'$'}r"
+            done
+        """.trimIndent()
+        val result = DroidspacesRootTransport().execute(listOf("/system/bin/sh", "-c", script), null, 30_000)
+        if (result.exitCode != 0 || !result.complete) return emptyList()
+        val known = profiles.all().map { it.containerName }.toSet()
+        return result.stdout.lineSequence()
+            .map { it.trim() }
+            .filter { it.contains('|') }
+            .map { line ->
+                val name = line.substringBefore('|')
+                val rootfs = line.substringAfter('|')
+                mapOf(
+                    "name" to name,
+                    "rootfs" to rootfs,
+                    "adopted" to (name in known),
+                )
+            }
+            .toList()
+    }
+
+    @Synchronized fun adoptDroidspacesContainer(name: String, containerName: String, rootfsPath: String): Map<String, Any?> {
+        requireStopped()
+        require(rootfsPath.startsWith("/data/") || rootfsPath.startsWith("/mnt/")) { "unsupported container rootfs" }
+        require(!rootfsPath.contains("..")) { "unsupported container rootfs" }
+        val root = File(rootfsPath)
+        require(root.isDirectory && File(root, "root/.dsh").isDirectory) { "container has no DSH data" }
+        require(profiles.all().none { it.containerName == containerName }) { "container already adopted" }
+        val profile = profiles.adopt(name, containerName, rootfsPath)
+        val base = File(app.filesDir, profile.storage)
+        base.mkdirs()
+        val link = File(base, "rootfs")
+        Files.deleteIfExists(link.toPath())
+        Files.createSymbolicLink(link.toPath(), root.toPath())
+        File(base, "rootfs.version").writeText(manifest.runtimeVersion)
+        emitStatus()
+        return mapOf("id" to profile.id, "name" to profile.name)
+    }
+
     @Synchronized fun createDroidspacesProfile(name: String): Map<String, Any?> {
         requireStopped()
         val profile = profiles.create(name)
@@ -301,6 +349,15 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
         requireStopped()
         check(id != profiles.activeId()) { "switch away from the active container before deleting it" }
         val profile = profiles.find(id) ?: throw IllegalArgumentException("unknown container")
+        if (profile.external) {
+            // The adapter owns only the symlink, never the user's container rootfs.
+            val base = File(app.filesDir, profile.storage)
+            Files.deleteIfExists(File(base, "rootfs").toPath())
+            base.deleteRecursively()
+            profiles.remove(id)
+            emitStatus()
+            return
+        }
         profiles.deleteFiles(profile)
         // The container writes as root. Java deletion silently leaves those files
         // behind, so finish with the root channel and keep the profile if it fails.
@@ -796,7 +853,7 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
                 val p = synchronized(this@RuntimeController) {
                     if (stopGen >= gen || gen != runGen) null
                     else (if (droidspacesEngineEnabled()) {
-                        DroidspacesProcess(app, manifest, installer.rootfs, processListener, containerName = profiles.active().containerName)
+                        DroidspacesProcess(app, manifest, installer.rootfs, processListener, containerName = profiles.active().containerName, resetOnStart = !profiles.active().external)
                     } else {
                         DshProcess(app, manifest, installer.rootfs, processListener)
                     }).also {

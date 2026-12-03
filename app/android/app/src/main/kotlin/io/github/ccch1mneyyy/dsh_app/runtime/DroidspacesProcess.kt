@@ -14,6 +14,7 @@ class DroidspacesProcess(
     private val rootfs: File,
     private val listener: EngineProcess.Listener,
     private val containerName: String = "dsh-go-${AndroidProcess.myUid()}",
+    private val resetOnStart: Boolean = true,
     private val cli: DroidspacesCli = DroidspacesCli(transport = DroidspacesRootTransport.forApp(context)),
 ) : EngineProcess {
     private val appContext = context.applicationContext
@@ -91,7 +92,7 @@ class DroidspacesProcess(
                 rootfs = rootfs.canonicalPath,
                 init = "/$INIT_PATH",
                 binds = binds.map(::bind),
-                reset = true,
+                reset = resetOnStart,
             ))
             check(started.status == DroidspacesCli.Status.SUCCESS) {
                 "Droidspaces container start failed (${started.result.stderr.ifEmpty { started.result.stdout }})"

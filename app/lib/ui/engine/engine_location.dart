@@ -105,6 +105,12 @@ class EngineLocationSection extends ConsumerWidget {
                   subtitle: Text(zh ? '独立运行环境，需要 Root，约多占 900 MB' : 'Isolated runtime, root required, about 900 MB more'),
                   onTap: () => Navigator.pop(context, const _Choice('new')),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.search),
+                  title: Text(zh ? '发现已有 DSH 容器' : 'Find existing DSH containers'),
+                  subtitle: Text(zh ? '扫描已安装 DSH Go 的现有容器，一键适配' : 'Scan existing containers with DSH Go and adopt one'),
+                  onTap: () => Navigator.pop(context, const _Choice('discover')),
+                ),
                 const SizedBox(height: 12),
               ],
             ),
@@ -124,7 +130,7 @@ class EngineLocationSection extends ConsumerWidget {
         final profile = choice.profile;
         if (profile == null) return;
         if (droidspaces && profile.active) return;
-        await _switch(context, container, zh: zh, droidspaces: true, profileId: profile.id);
+        await _switch(context, container, zh: zh, droidspaces: true, profileId: profile.id, installIfNeeded: false);
         break;
       case 'new':
         if (status.phase.isBusy || status.phase == RuntimePhase.running) {
@@ -145,6 +151,13 @@ class EngineLocationSection extends ConsumerWidget {
         } catch (_) {
           if (context.mounted) showBriefNotice(context, zh ? '创建容器失败' : 'Could not create the container');
         }
+        break;
+      case 'discover':
+        if (status.phase.isBusy || status.phase == RuntimePhase.running) {
+          if (context.mounted) showBriefNotice(context, zh ? '请先停止引擎再发现容器' : 'Stop the engine before scanning');
+          return;
+        }
+        await _discover(context, ref, zh);
         break;
       case 'stop':
         await container.read(localRuntimeProvider.notifier).stop();
@@ -200,12 +213,63 @@ class EngineLocationSection extends ConsumerWidget {
     }
   }
 
+  Future<void> _discover(BuildContext context, WidgetRef ref, bool zh) async {
+    List<Map<Object?, Object?>> found;
+    try {
+      found = await ref.read(runtimeBridgeProvider).listExistingDroidspaces();
+    } catch (_) {
+      if (context.mounted) showBriefNotice(context, zh ? '扫描失败：请确认 Root 权限和 Droidspaces' : 'Scan failed; check root and Droidspaces');
+      return;
+    }
+    if (!context.mounted) return;
+    if (found.isEmpty) {
+      showBriefNotice(context, zh ? '没有找到带 DSH 标识的容器' : 'No container with DSH data found');
+      return;
+    }
+    final picked = await showModalBottomSheet<Map<Object?, Object?>>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final item in found)
+                ListTile(
+                  leading: const Icon(Icons.inventory_2_outlined),
+                  title: Text(item['name'] as String? ?? ''),
+                  subtitle: Text(item['rootfs'] as String? ?? ''),
+                  enabled: item['adopted'] != true,
+                  trailing: item['adopted'] == true ? const Icon(Icons.check) : null,
+                  onTap: item['adopted'] == true ? null : () => Navigator.pop(context, item),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    try {
+      final profile = await ref.read(runtimeBridgeProvider).adoptDroidspacesContainer(
+        name: picked['name'] as String? ?? '',
+        container: picked['name'] as String? ?? '',
+        rootfs: picked['rootfs'] as String? ?? '',
+      );
+      if (!context.mounted) return;
+      final container = ProviderScope.containerOf(context, listen: false);
+      await _switch(context, container, zh: zh, droidspaces: true, profileId: profile.id, installIfNeeded: false);
+    } catch (_) {
+      if (context.mounted) showBriefNotice(context, zh ? '适配失败：请查看 root 权限/容器状态' : 'Adopt failed; check root and container state');
+    }
+  }
+
   Future<void> _switch(
     BuildContext context,
     ProviderContainer container, {
     required bool zh,
     required bool droidspaces,
     String? profileId,
+    bool installIfNeeded = true,
   }) async {
     final status = container.read(localRuntimeProvider).status;
     if (status.phase == RuntimePhase.starting ||
@@ -245,7 +309,7 @@ class EngineLocationSection extends ConsumerWidget {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     try {
       if (droidspaces && profileId != null) {
-        await EngineControl.switchToProfile(container, profileId);
+        await EngineControl.switchToProfile(container, profileId, installIfNeeded: installIfNeeded);
       } else {
         await EngineControl.switchLaunchLocation(container, droidspaces: droidspaces);
       }

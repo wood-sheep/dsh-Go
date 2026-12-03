@@ -204,6 +204,20 @@ class RuntimePlugin :
                     result.error("launch_method_unavailable", error.message, null)
                 }
             }
+            "listExistingDroidspaces" -> result.success(controller.listExistingDroidspaces())
+            "adoptDroidspacesContainer" -> {
+                try {
+                    result.success(
+                        controller.adoptDroidspacesContainer(
+                            call.argument<String>("name").orEmpty(),
+                            call.argument<String>("container").orEmpty(),
+                            call.argument<String>("rootfs").orEmpty(),
+                        ),
+                    )
+                } catch (error: Exception) {
+                    result.error("container_adopt_failed", error.message, null)
+                }
+            }
             "createDroidspacesProfile" -> {
                 try {
                     result.success(controller.createDroidspacesProfile(call.argument<String>("name").orEmpty()))

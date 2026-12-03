@@ -12,8 +12,10 @@ data class DroidspacesProfile(
     val name: String,
     val containerName: String,
     val storage: String,
+    val external: Boolean = false,
+    val rootfsPath: String? = null,
 ) {
-    val owned: Boolean get() = true
+    val owned: Boolean get() = !external
 }
 
 /**
@@ -36,7 +38,9 @@ class DroidspacesProfiles(private val context: Context) {
                 val storage = item.optString("storage").ifBlank { continue }
                 val container = item.optString("container").ifBlank { continue }
                 val name = item.optString("name").ifBlank { id }
-                list += DroidspacesProfile(id, name, container, storage)
+                val external = item.optBoolean("external", false)
+                val rootfs = item.optString("rootfs").takeIf { it.isNotBlank() }
+                list += DroidspacesProfile(id, name, container, storage, external, rootfs)
             }
             if (list.none { it.id == DEFAULT_ID }) {
                 list.add(0, defaultProfile())
@@ -63,6 +67,25 @@ class DroidspacesProfiles(private val context: Context) {
     fun setActive(id: String) {
         require(all().any { it.id == id }) { "unknown container" }
         prefs.edit().putString(KEY_ACTIVE, id).apply()
+    }
+
+    fun adopt(name: String, containerName: String, rootfsPath: String): DroidspacesProfile {
+        val trimmed = validName(name)
+        var id: String
+        do {
+            id = UUID.randomUUID().toString().replace("-", "").take(6)
+        } while (all().any { it.id == id })
+        val profile = DroidspacesProfile(
+            id = id,
+            name = trimmed,
+            containerName = validContainer(containerName),
+            storage = "runtime-ext-$id",
+            external = true,
+            rootfsPath = rootfsPath,
+        )
+        val list = all().also { it += profile }
+        save(list)
+        return profile
     }
 
     fun create(name: String): DroidspacesProfile {
@@ -138,10 +161,20 @@ class DroidspacesProfiles(private val context: Context) {
                     .put("id", profile.id)
                     .put("name", profile.name)
                     .put("container", profile.containerName)
-                    .put("storage", profile.storage),
+                    .put("storage", profile.storage)
+                    .put("external", profile.external)
+                    .put("rootfs", profile.rootfsPath.orEmpty()),
             )
         }
         prefs.edit().putString(KEY_PROFILES, array.toString()).apply()
+    }
+
+    private fun validContainer(value: String): String {
+        val name = value.trim()
+        require(name.length in 1..63 && name.matches(Regex("[A-Za-z0-9_.-]+")) && name != "." && name != "..") {
+            "invalid container name"
+        }
+        return name
     }
 
     private fun validName(value: String): String {

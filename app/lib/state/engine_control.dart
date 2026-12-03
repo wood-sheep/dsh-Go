@@ -63,7 +63,7 @@ abstract final class EngineControl {
 
   /// Activates an App-managed Droidspaces container, installs its runtime when
   /// needed, then starts it. The caller owns confirmation and progress UI.
-  static Future<void> switchToProfile(ProviderContainer container, String id) async {
+  static Future<void> switchToProfile(ProviderContainer container, String id, {bool installIfNeeded = true}) async {
     if (!await _stopAndWait(container)) throw PlatformException(code: 'runtime_not_stopped');
     final bridge = container.read(runtimeBridgeProvider);
     final status = container.read(localRuntimeProvider).status;
@@ -77,7 +77,7 @@ abstract final class EngineControl {
       await bridge.setDroidspacesEngine(true);
     }
     await bridge.activateDroidspacesProfile(id);
-    if (!targetInstalled) await bridge.install();
+    if (installIfNeeded && !targetInstalled) await bridge.install();
     await _restart(container);
   }
 

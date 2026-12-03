@@ -179,6 +179,7 @@ class DroidspacesProfile {
     required this.container,
     this.active = false,
     this.installed = false,
+    this.external = false,
   });
 
   final String id;
@@ -186,6 +187,7 @@ class DroidspacesProfile {
   final String container;
   final bool active;
   final bool installed;
+  final bool external;
 
   factory DroidspacesProfile.fromMap(Map<Object?, Object?> map) => DroidspacesProfile(
     id: map['id'] as String? ?? '',
@@ -193,6 +195,7 @@ class DroidspacesProfile {
     container: map['container'] as String? ?? '',
     active: map['active'] == true,
     installed: map['installed'] == true,
+    external: map['external'] == true,
   );
 }
 
@@ -754,6 +757,22 @@ class RuntimeBridge {
   Future<void> setDroidspacesEngine(bool enabled) => _methods.invokeMethod<void>('setDroidspacesEngine', {'enabled': enabled});
 
   /// App-managed Droidspaces containers. All calls require a stopped engine.
+  Future<List<Map<Object?, Object?>>> listExistingDroidspaces() async =>
+      await _methods.invokeListMethod<Object?>('listExistingDroidspaces')?.cast<Map<Object?, Object?>>() ?? const [];
+
+  Future<DroidspacesProfile> adoptDroidspacesContainer({
+    required String name,
+    required String container,
+    required String rootfs,
+  }) async {
+    final map = await _methods.invokeMapMethod<Object?, Object?>('adoptDroidspacesContainer', {
+      'name': name,
+      'container': container,
+      'rootfs': rootfs,
+    }) ?? const {};
+    return DroidspacesProfile.fromMap(map);
+  }
+
   Future<DroidspacesProfile> createDroidspacesProfile(String name) async {
     final map = await _methods.invokeMapMethod<Object?, Object?>('createDroidspacesProfile', {'name': name}) ?? const {};
     return DroidspacesProfile.fromMap(map);
