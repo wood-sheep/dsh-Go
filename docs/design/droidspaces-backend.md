@@ -28,6 +28,10 @@ The first implementation uses host networking because the verified device lacks 
 
 The bundled Ubuntu base has **no `/sbin/init`**. Each start writes an App-owned `/var/lib/dsh-app/droidspaces-init` (bash PID 1, reaps children, handles TERM) and passes it with `--init`; do not rely on systemd or another distro init. Stopping DSH also stops this App-owned container, but never other containers or the Droidspaces daemon.
 
+The container mounts tmpfs over `/tmp`. Launch logs, the startup token, supervisor PID and exit code therefore live under `/var/lib/dsh-app/`, which is the same persistent rootfs path on the host and in the container. Do not move them back to `/tmp`: the host app can never see those files.
+
+Inside the container DSH runs as real root (UID 0). On host networking, the phone relay's abstract-socket peer is therefore UID 0 rather than the App UID. `PhoneBridge` admits UID 0 **only** when the Droidspaces backend is selected, and still requires the per-launch hello token. proot, direct and tawcroot keep the same-UID rule. Do not make UID 0 unconditional.
+
 Start/stop replies are reconciled. An incomplete transport, timeout or missing response is unknown, not success. A successful container start is not DSH readiness; a container stop requires a later PID check. The engine stop path validates the guest PID's executable identity before signalling it. Reset refuses to delete a rootfs when container cleanup is unconfirmed.
 
 ## Update and compatibility contract
@@ -47,13 +51,13 @@ Keep the integration on a branch/tag series such as `droidspaces-v0.1.x`, based 
 
 Build the broker from the same commit in CI and publish its source with the APK. A release must include `SHA256SUMS` and the compatibility file; a version bump without a new device verification record is not release-ready. `.github/workflows/droidspaces-apk.yml` builds the full arm64 runtime and a test APK on an x86_64 runner; it is manual-dispatch/fork-branch only and uploads the APK with its checksum.
 
-Maintained test fork: <https://github.com/wood-sheep/dsh-Go>, branch `feature/droidspaces-backend`. The integration commit is `9f7baa1` (authorized push). Use the Actions tab or `gh workflow run droidspaces-apk.yml --ref feature/droidspaces-backend` to build the test APK.
+Maintained test fork: <https://github.com/wood-sheep/dsh-Go>, branch `feature/droidspaces-backend`. The branch head includes the original integration at `9f7baa1` plus the device-verification fixes (authorized pushes). Use the Actions tab or `gh workflow run droidspaces-apk.yml --ref feature/droidspaces-backend` to build the test APK.
 
 The test workflow reuses the checksum-pinned runtime from the official v1.6.1 APK and injects the locally built broker; it does not rebuild the runtime. This avoids depending on package mirrors that currently return 404, while keeping the engine version identical. Broker injection is recorded in the runtime manifest and checked by `tooling/check_runtime_bundle.py`. The upstream project does not accept external pull requests, so use a maintained fork and keep `upstream` as a remote rather than opening unsolicited PRs.
 
 ## Current verification scope
 
-Pure JVM tests cover the CLI, root transport and process lifecycle. They do not prove the Flutter UI, the installed APK or phone MCP.
+Pure JVM tests cover the CLI, root transport and process lifecycle. The side-by-side APK and phone MCP were verified separately on the device.
 
 Verified on the device workspace on 2026-12-03:
 
@@ -65,10 +69,14 @@ Verified on the device workspace on 2026-12-03:
 - An isolated Ubuntu 24.04.5 rootfs copied from the installed runtime (excluding `/root`, sessions, phone bridge and auth overlays) ran as a container with host networking. Node 24.22.1, DSH 0.2.2-rc.1, Python 3.12.15, DNS, `/dev/null`, `/dev/ptmx`, PTY and signals all worked.
 - The same container ran the real `dsh web` with the production patch chain on port 3091: token login appeared, root returned 401 without it and 303 with it. This used the App-owned lightweight init because the bundled rootfs has no `/sbin/init`.
 - An App-UID-owned rootfs booted correctly. With the generated init, root-created ordinary files were group App-UID and writable by the App; an explicit `0600` file remained root-only, confirming the documented limitation.
-- All test containers, the 2.1 GB test rootfs and the temporary broker were removed afterwards. No user container or proot data was changed.
-- The installed App is 1.5.0 in tawcroot mode; this source branch is based on newer upstream main, so an APK built from it is a separate test build, not the running App.
+- All temporary test containers, test rootfs and the temporary broker were removed after the earlier isolated tests. No user container or proot data was changed.
+- A CI-built side-by-side APK (`io.github.ccch1mneyyy.dsh_app.test`, version 1.6.1) installed alongside the release App. Onboarding, the Droidspaces switch under 设置 → 诊断 → 开发者选项, and the separate 1.4 GB runtime were exercised.
+- The test App started DSH inside container `dsh-go-<test uid>` on host networking. The startup token was read automatically after the tmpfs path fix (31 s first start, 23 s restart); stop returned the UI to 已停止 and left no running test container.
+- Phone MCP from container UID 0 completed `initialize` and `tools/list` against the live bridge with no UID-0 refusals after the bridge fix. proot/tawcroot still use the same-UID rule.
+- Switching the backend off and starting again exercised the tawcroot → proot fallback chain. The test package's proot rootfs was itself incomplete from an earlier interrupted reinstall, so proot exited with a missing `/usr/bin/env`; this is test-data damage, not a backend regression. The release App's proot runtime was not touched.
+- The release App and its running engine stayed on port 3080 throughout; the test engine used 3081. Test-only files were kept outside the release App's data directory.
 
-Not yet verified: a rebuilt APK, phone MCP through the DSH backend, Flutter generation/analyzer/tests, the persistent broker boot module, and update/safe-mode/reset flows through the App. The arm64 host cannot run the repository's x86_64 Flutter SDK directly.
+Not yet verified: Flutter generation/analyzer/tests (the arm64 host cannot run the repository's x86_64 Flutter SDK directly), the persistent broker boot module across a real reboot, and update/safe-mode/reset flows through the UI.
 
 Known integration risk: App-local features still read and write the guest rootfs directly. The container init gives `/root` and `/root/workspace` a setgid App-UID group and the launch uses `umask 002`, so ordinary root-created files and directories remain writable by the App. A program that explicitly creates `0600` root-owned files can still make those particular files unreadable to the App's direct file path. A rebuilt App must test workspace browsing, UI config, skills, diagnostics, LKG, plugin settings and reset-keep against this case; if they fail, route those operations through a narrow guest-file service instead of broadening root access.
 
