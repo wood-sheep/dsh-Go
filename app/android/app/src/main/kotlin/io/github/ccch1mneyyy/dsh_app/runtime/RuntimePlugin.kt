@@ -204,6 +204,36 @@ class RuntimePlugin :
                     result.error("launch_method_unavailable", error.message, null)
                 }
             }
+            "createDroidspacesProfile" -> {
+                try {
+                    result.success(controller.createDroidspacesProfile(call.argument<String>("name").orEmpty()))
+                } catch (error: Exception) {
+                    result.error("profile_create_failed", error.message, null)
+                }
+            }
+            "renameDroidspacesProfile" -> {
+                try {
+                    result.success(controller.renameDroidspacesProfile(call.argument<String>("id").orEmpty(), call.argument<String>("name").orEmpty()))
+                } catch (error: Exception) {
+                    result.error("profile_rename_failed", error.message, null)
+                }
+            }
+            "deleteDroidspacesProfile" -> {
+                try {
+                    controller.deleteDroidspacesProfile(call.argument<String>("id").orEmpty())
+                    result.success(null)
+                } catch (error: Exception) {
+                    result.error("profile_delete_failed", error.message, null)
+                }
+            }
+            "activateDroidspacesProfile" -> {
+                try {
+                    controller.activateDroidspacesProfile(call.argument<String>("id").orEmpty())
+                    result.success(null)
+                } catch (error: Exception) {
+                    result.error("profile_activate_failed", error.message, null)
+                }
+            }
             "setDirectEngine" -> {
                 try {
                     controller.setDirectEngine(call.argument<Boolean>("enabled") == true)

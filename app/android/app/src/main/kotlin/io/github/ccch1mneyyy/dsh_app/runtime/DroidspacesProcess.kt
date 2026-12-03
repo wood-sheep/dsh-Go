@@ -13,10 +13,10 @@ class DroidspacesProcess(
     private val manifest: RuntimeManifest,
     private val rootfs: File,
     private val listener: EngineProcess.Listener,
+    private val containerName: String = "dsh-go-${AndroidProcess.myUid()}",
     private val cli: DroidspacesCli = DroidspacesCli(transport = DroidspacesRootTransport.forApp(context)),
 ) : EngineProcess {
     private val appContext = context.applicationContext
-    private val containerName = "dsh-go-${AndroidProcess.myUid()}"
     private val logFile = File(rootfs, LOG_PATH)
     private val exitFile = File(rootfs, EXIT_PATH)
     private val launchFile = File(rootfs, LAUNCH_PATH)

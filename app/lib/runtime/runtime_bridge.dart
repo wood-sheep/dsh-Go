@@ -172,6 +172,30 @@ class RuntimeBackgroundTask {
   };
 }
 
+class DroidspacesProfile {
+  const DroidspacesProfile({
+    required this.id,
+    required this.name,
+    required this.container,
+    this.active = false,
+    this.installed = false,
+  });
+
+  final String id;
+  final String name;
+  final String container;
+  final bool active;
+  final bool installed;
+
+  factory DroidspacesProfile.fromMap(Map<Object?, Object?> map) => DroidspacesProfile(
+    id: map['id'] as String? ?? '',
+    name: map['name'] as String? ?? '',
+    container: map['container'] as String? ?? '',
+    active: map['active'] == true,
+    installed: map['installed'] == true,
+  );
+}
+
 class RuntimeStatus {
   const RuntimeStatus({
     required this.phase,
@@ -197,6 +221,10 @@ class RuntimeStatus {
     this.networkBlockedAt,
     this.droidspacesEngineEnabled = false,
     this.droidspacesEngineActive = false,
+    this.droidspacesProfiles = const [],
+    this.droidspacesProfileId,
+    this.droidspacesProfileName,
+    this.droidspacesContainer,
     this.directEngineEnabled = false,
     this.directEngineAvailable = false,
     this.directEngineActive = false,
@@ -276,6 +304,10 @@ class RuntimeStatus {
   /// Isolated Droidspaces backend; unknown/older runtimes remain on the default path.
   final bool droidspacesEngineEnabled;
   final bool droidspacesEngineActive;
+  final List<DroidspacesProfile> droidspacesProfiles;
+  final String? droidspacesProfileId;
+  final String? droidspacesProfileName;
+  final String? droidspacesContainer;
 
   /// App-local launch option. Unknown/older runtimes remain on the default path.
   final bool directEngineEnabled;
@@ -373,6 +405,16 @@ class RuntimeStatus {
     },
     droidspacesEngineEnabled: map['droidspacesEngineEnabled'] == true,
     droidspacesEngineActive: map['droidspacesEngineActive'] == true,
+    droidspacesProfiles: switch (map['droidspacesProfiles']) {
+      final List<Object?> values => [
+          for (final value in values)
+            if (value is Map) DroidspacesProfile.fromMap(value.cast<Object?, Object?>()),
+        ],
+      _ => const [],
+    },
+    droidspacesProfileId: map['droidspacesProfileId'] as String?,
+    droidspacesProfileName: map['droidspacesProfileName'] as String?,
+    droidspacesContainer: map['droidspacesContainer'] as String?,
     directEngineEnabled: map['directEngineEnabled'] == true,
     directEngineAvailable: map['directEngineAvailable'] == true,
     directEngineActive: map['directEngineActive'] == true,
@@ -710,6 +752,21 @@ class RuntimeBridge {
 
   /// Takes effect on the next start; native code rejects changes while active.
   Future<void> setDroidspacesEngine(bool enabled) => _methods.invokeMethod<void>('setDroidspacesEngine', {'enabled': enabled});
+
+  /// App-managed Droidspaces containers. All calls require a stopped engine.
+  Future<DroidspacesProfile> createDroidspacesProfile(String name) async {
+    final map = await _methods.invokeMapMethod<Object?, Object?>('createDroidspacesProfile', {'name': name}) ?? const {};
+    return DroidspacesProfile.fromMap(map);
+  }
+
+  Future<void> renameDroidspacesProfile(String id, String name) =>
+      _methods.invokeMethod<void>('renameDroidspacesProfile', {'id': id, 'name': name});
+
+  Future<void> deleteDroidspacesProfile(String id) =>
+      _methods.invokeMethod<void>('deleteDroidspacesProfile', {'id': id});
+
+  Future<void> activateDroidspacesProfile(String id) =>
+      _methods.invokeMethod<void>('activateDroidspacesProfile', {'id': id});
   Future<void> setDirectEngine(bool enabled) => _methods.invokeMethod<void>('setDirectEngine', {'enabled': enabled});
   Future<void> setTawcEngine(bool enabled) => _methods.invokeMethod<void>('setTawcEngine', {'enabled': enabled});
 

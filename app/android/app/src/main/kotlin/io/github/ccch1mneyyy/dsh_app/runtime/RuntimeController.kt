@@ -73,7 +73,15 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
 
     val manifest: RuntimeManifest by lazy { RuntimeManifest.load(app) }
     private val prootInstaller by lazy { RuntimeInstaller(app, manifest, ::note) }
-    private val droidspacesInstaller by lazy { RuntimeInstaller(app, manifest, ::note, storageName = "runtime-droidspaces") }
+    private val profiles = DroidspacesProfiles(app)
+    private val droidspacesInstallers = mutableMapOf<String, RuntimeInstaller>()
+
+    private fun droidspacesInstaller(profile: DroidspacesProfile): RuntimeInstaller =
+        droidspacesInstallers.getOrPut(profile.id) {
+            RuntimeInstaller(app, manifest, ::note, storageName = profile.storage)
+        }
+
+    private val droidspacesInstaller: RuntimeInstaller get() = droidspacesInstaller(profiles.active())
     private val installer: RuntimeInstaller get() = if (droidspacesEngineEnabled()) droidspacesInstaller else prootInstaller
     @Volatile private var process: EngineProcess? = null
     @Volatile private var lastLaunch: LaunchDiagnostics? = null
@@ -172,6 +180,18 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
         "networkBlockedAt" to networkAccess.blockedAt,
         "droidspacesEngineEnabled" to droidspacesEngineEnabled(),
         "droidspacesEngineActive" to (process?.executionMode == "droidspaces"),
+        "droidspacesProfileId" to profiles.active().id,
+        "droidspacesProfileName" to profiles.active().name,
+        "droidspacesContainer" to profiles.active().containerName,
+        "droidspacesProfiles" to profiles.all().map { profile ->
+            mapOf(
+                "id" to profile.id,
+                "name" to profile.name,
+                "container" to profile.containerName,
+                "active" to (profile.id == profiles.active().id),
+                "installed" to runCatching { droidspacesInstaller(profile).isCurrent() }.getOrDefault(false),
+            )
+        },
         "directEngineEnabled" to directEngine().enabled,
         "directEngineAvailable" to directEngineAvailable(),
         "directEngineActive" to (process?.executionMode == "direct"),
@@ -251,6 +271,45 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
             edit.putBoolean(K_TAWC_ENGINE, false)
         }
         edit.apply()
+        baseUrl = null
+        token = null
+        phase = if (installer.isCurrent()) Phase.INSTALLED else Phase.NOT_INSTALLED
+        emitStatus()
+    }
+
+    private fun requireStopped() {
+        check(process == null && phase !in setOf(Phase.STARTING, Phase.RUNNING, Phase.STOPPING, Phase.INSTALLING) && !resetting) {
+            "stop the engine before changing containers"
+        }
+    }
+
+    @Synchronized fun createDroidspacesProfile(name: String): Map<String, Any?> {
+        requireStopped()
+        val profile = profiles.create(name)
+        emitStatus()
+        return mapOf("id" to profile.id, "name" to profile.name, "container" to profile.containerName)
+    }
+
+    @Synchronized fun renameDroidspacesProfile(id: String, name: String): Map<String, Any?> {
+        requireStopped()
+        val profile = profiles.rename(id, name)
+        emitStatus()
+        return mapOf("id" to profile.id, "name" to profile.name)
+    }
+
+    @Synchronized fun deleteDroidspacesProfile(id: String) {
+        requireStopped()
+        check(id != profiles.activeId()) { "switch away from the active container before deleting it" }
+        val profile = profiles.find(id) ?: throw IllegalArgumentException("unknown container")
+        profiles.deleteFiles(profile)
+        profiles.remove(id)
+        emitStatus()
+    }
+
+    @Synchronized fun activateDroidspacesProfile(id: String) {
+        requireStopped()
+        check(profiles.find(id) != null) { "unknown container" }
+        profiles.setActive(id)
         baseUrl = null
         token = null
         phase = if (installer.isCurrent()) Phase.INSTALLED else Phase.NOT_INSTALLED
@@ -720,7 +779,7 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
                 val p = synchronized(this@RuntimeController) {
                     if (stopGen >= gen || gen != runGen) null
                     else (if (droidspacesEngineEnabled()) {
-                        DroidspacesProcess(app, manifest, installer.rootfs, processListener)
+                        DroidspacesProcess(app, manifest, installer.rootfs, processListener, containerName = profiles.active().containerName)
                     } else {
                         DshProcess(app, manifest, installer.rootfs, processListener)
                     }).also {
