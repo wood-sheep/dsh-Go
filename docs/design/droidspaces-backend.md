@@ -71,10 +71,12 @@ Verified on the device workspace on 2026-12-03:
 - An App-UID-owned rootfs booted correctly. With the generated init, root-created ordinary files were group App-UID and writable by the App; an explicit `0600` file remained root-only, confirming the documented limitation.
 - All temporary test containers, test rootfs and the temporary broker were removed after the earlier isolated tests. No user container or proot data was changed.
 - A CI-built side-by-side APK (`io.github.ccch1mneyyy.dsh_app.test`, version 1.6.1) installed alongside the release App. Onboarding, the Droidspaces switch under 设置 → 诊断 → 开发者选项, and the separate 1.4 GB runtime were exercised.
+- The final APK comes from Actions run `47137529298`; its SHA-256 is `86c80103438073690608effdf0f9a511f30ba356dc4e109da8a1dca4875d0fca` (artifact `droidspaces-test-apk-arm64`).
 - The test App started DSH inside container `dsh-go-<test uid>` on host networking. The startup token was read automatically after the tmpfs path fix (31 s first start, 23 s restart); stop returned the UI to 已停止 and left no running test container.
+- Turning the Droidspaces switch off and on again persisted `droidspacesEngine=true`, restarted the broker and started cleanly without an install-failure notice after the root-response parser fix.
 - Phone MCP from container UID 0 completed `initialize` and `tools/list` against the live bridge with no UID-0 refusals after the bridge fix. proot/tawcroot still use the same-UID rule.
 - Switching the backend off and starting again exercised the tawcroot → proot fallback chain. The test package's proot rootfs was itself incomplete from an earlier interrupted reinstall, so proot exited with a missing `/usr/bin/env`; this is test-data damage, not a backend regression. The release App's proot runtime was not touched.
-- The release App and its running engine stayed on port 3080 throughout; the test engine used 3081. Test-only files were kept outside the release App's data directory.
+- The release App and its running engine stayed on port 3080 throughout; the test engine used 3081. Test-only files were kept outside the release App's data directory, and the temporary root-channel UID allowlist was restored afterwards.
 
 Not yet verified: Flutter generation/analyzer/tests (the arm64 host cannot run the repository's x86_64 Flutter SDK directly), the persistent broker boot module across a real reboot, and update/safe-mode/reset flows through the UI.
 
