@@ -127,6 +127,10 @@ class EngineLocationSection extends ConsumerWidget {
         await _switch(context, container, zh: zh, droidspaces: true, profileId: profile.id);
         break;
       case 'new':
+        if (status.phase.isBusy || status.phase == RuntimePhase.running) {
+          if (context.mounted) showBriefNotice(context, zh ? '请先停止引擎再新建容器' : 'Stop the engine before creating a container');
+          return;
+        }
         final name = await _nameDialog(
           context,
           title: zh ? '新建容器' : 'New container',

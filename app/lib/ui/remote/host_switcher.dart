@@ -12,6 +12,7 @@ import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
 import '../companion/companion_page.dart';
+import '../engine/engine_location.dart';
 import '../onboarding/local_install.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
@@ -151,6 +152,12 @@ class HostSheet extends ConsumerWidget {
                     ),
                 ],
               ),
+              if (localAvailable && active.isLocal) ...[
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                  child: EngineLocationSection(),
+                ),
+              ],
               if (relayHosts.length > 1)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(SheetTitleBar.inset + 8, 0, SheetTitleBar.inset + 8, 12),

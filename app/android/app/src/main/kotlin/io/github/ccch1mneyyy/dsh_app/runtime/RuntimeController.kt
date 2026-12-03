@@ -302,6 +302,23 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
         check(id != profiles.activeId()) { "switch away from the active container before deleting it" }
         val profile = profiles.find(id) ?: throw IllegalArgumentException("unknown container")
         profiles.deleteFiles(profile)
+        // The container writes as root. Java deletion silently leaves those files
+        // behind, so finish with the root channel and keep the profile if it fails.
+        val leftovers = listOf(
+            File(app.filesDir, profile.storage),
+            File(app.filesDir, "${profile.storage}.reset"),
+            File(app.filesDir, "${profile.storage}-keep"),
+        ).filter { it.exists() }
+        if (leftovers.isNotEmpty()) {
+            val result = DroidspacesRootTransport().execute(
+                listOf("/system/bin/rm", "-rf") + leftovers.map { it.path },
+                stdin = null,
+                timeoutMs = 60_000,
+            )
+            check(result.exitCode == 0 && leftovers.none { it.exists() }) {
+                "could not remove the container files (${result.stderr.ifEmpty { "root channel failed" }})"
+            }
+        }
         profiles.remove(id)
         emitStatus()
     }

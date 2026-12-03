@@ -126,7 +126,7 @@ class _RuntimeSetupPageState extends ConsumerState<RuntimeSetupPage> {
         showBriefNotice(
           context,
           useDroidspaces
-              ? (zh ? 'Droidspaces 未启用：请确认 Root 和 Droidspaces 7.2+' : 'Droidspaces needs root and version 7.2+')
+              ? (zh ? '需要先授予 DSH Go Root 权限，并确认 Droidspaces 7.2+ 已安装；授权后重试' : 'Grant root to DSH Go and install Droidspaces 7.2+, then retry')
               : (zh ? '切换 proot 失败，请重试' : 'Could not switch to proot'),
         );
       }
