@@ -36,7 +36,7 @@ class DroidspacesRootTransport(
                 val response = try { JSONObject(line) } catch (error: Exception) {
                     return DroidspacesCli.TransportResult(null, complete = false, stderr = "invalid root channel response: ${error.message}")
                 }
-                val exit = (response.opt("exit_code") as? Number)?.toInt()
+                val exit = ((response.opt("exit_code") ?: response.opt("exit")) as? Number)?.toInt()
                 val stderr = buildList {
                     response.optString("stderr").takeIf { it.isNotEmpty() }?.let(::add)
                     response.optString("error").takeIf { it.isNotEmpty() }?.let(::add)
@@ -46,7 +46,8 @@ class DroidspacesRootTransport(
                     stdout = response.optString("stdout"),
                     stderr = stderr,
                     timedOut = response.optBoolean("timed_out", false),
-                    complete = exit != null && !response.optBoolean("truncated", true),
+                    // The root daemon omits "truncated" when the output was complete.
+                    complete = exit != null && !response.optBoolean("truncated", false),
                 )
             }
         } catch (error: Exception) {
