@@ -10,6 +10,7 @@ import '../../runtime/runtime_state.dart';
 import '../../state/android_features.dart';
 import '../../state/notify_state.dart';
 import '../common/app_sheet.dart';
+import '../common/brief_notice.dart';
 import '../common/progress_halo.dart';
 import '../engine/diagnostics_export_card.dart';
 import '../engine/engine_status.dart';
@@ -110,6 +111,29 @@ class _RuntimeSetupPageState extends ConsumerState<RuntimeSetupPage> {
     unawaited(ref.read(runtimeInstallProvider.notifier).install(dropKept: dropKept));
   }
 
+  /// Saves the local backend chosen during onboarding. Droidspaces also needs
+  /// its broker before the runtime installer can pick the isolated rootfs.
+  Future<bool> _selectBackend(bool useDroidspaces) async {
+    try {
+      final bridge = ref.read(runtimeBridgeProvider);
+      if (useDroidspaces) await bridge.installDroidspacesBroker();
+      await bridge.setDroidspacesEngine(useDroidspaces);
+      return true;
+    } catch (error) {
+      debugPrint('onboarding backend selection failed: $error');
+      if (mounted) {
+        final zh = Localizations.localeOf(context).languageCode == 'zh';
+        showBriefNotice(
+          context,
+          useDroidspaces
+              ? (zh ? 'Droidspaces 未启用：请确认 Root 和 Droidspaces 7.2+' : 'Droidspaces needs root and version 7.2+')
+              : (zh ? '切换 proot 失败，请重试' : 'Could not switch to proot'),
+        );
+      }
+      return false;
+    }
+  }
+
   _SetupView _viewFor(LocalRuntimeState state, {required bool launchFailed}) {
     final status = state.status;
     final installedCurrent = status.installedVersion != null && status.installedVersion == status.bundledVersion;
@@ -170,6 +194,7 @@ class _RuntimeSetupPageState extends ConsumerState<RuntimeSetupPage> {
               onLocal: widget.onLocal ?? () => _install(),
               onRemote: widget.onRemote!,
               onTavern: widget.onTavern,
+              onSelectBackend: _selectBackend,
             )
           : KeyedSubtree(key: const ValueKey('progress'), child: _progress(context, state, view)),
     );

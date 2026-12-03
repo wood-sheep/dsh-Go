@@ -15,6 +15,7 @@ class DroidspacesProcess(
     private val listener: EngineProcess.Listener,
     private val cli: DroidspacesCli = DroidspacesCli(transport = DroidspacesRootTransport.forApp(context)),
 ) : EngineProcess {
+    private val appContext = context.applicationContext
     private val containerName = "dsh-go-${AndroidProcess.myUid()}"
     private val logFile = File(rootfs, LOG_PATH)
     private val exitFile = File(rootfs, EXIT_PATH)
@@ -81,6 +82,7 @@ class DroidspacesProcess(
             "Droidspaces requirements are not available (${check.result.stderr.ifEmpty { "incomplete capability probe" }})"
         }
         writeContainerInit()
+        installRootClient()
         val info = cli.info(containerName)
         if (info.value?.state != DroidspacesCli.InfoState.RUNNING) {
             check(info.status == DroidspacesCli.Status.SUCCESS) { "cannot determine Droidspaces container state" }
@@ -179,6 +181,25 @@ class DroidspacesProcess(
         init.setReadable(true, true)
         init.setWritable(true, true)
         init.setExecutable(true, true)
+    }
+
+    /**
+     * Container root reaches the host root channel over loopback as UID 0. Ship the
+     * guest client so the agent sees the same `dsh-root` command as in proot.
+     */
+    private fun installRootClient() {
+        try {
+            val target = File(rootfs, "usr/local/bin/dsh-root")
+            target.parentFile?.mkdirs()
+            appContext.assets.open("droidspaces/dsh-root").use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            target.setReadable(true, false)
+            target.setWritable(true, true)
+            target.setExecutable(true, false)
+        } catch (error: Exception) {
+            listener.onLog("[dsh-app] dsh-root client install failed: ${error.message}", "system")
+        }
     }
 
     /** Secrets live only in this short-lived owner-only script, never in argv or the launch log. */

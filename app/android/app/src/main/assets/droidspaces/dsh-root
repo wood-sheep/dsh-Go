@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""dsh-root — client for the DSH Go root channel.
+
+The channel daemon (dsh-rootd) runs as root on the Android side, listens only
+on 127.0.0.1 and accepts callers whose Android UID is allowed (the DSH Go app
+by default).  This client runs inside the DSH Linux environment and forwards
+one command per call.
+
+Exit status: the remote command's exit code; 255 for channel errors, 124 for
+timeouts.
+"""
+
+import argparse
+import base64
+import json
+import os
+import socket
+import sys
+
+DEFAULT_HOST = os.environ.get("DSH_ROOT_HOST", "127.0.0.1")
+DEFAULT_PORT = int(os.environ.get("DSH_ROOT_PORT", "18787"))
+DEFAULT_TIMEOUT = 30.0
+
+
+def connect(host, port, timeout):
+    sock = socket.create_connection((host, port), timeout=timeout)
+    sock.settimeout(timeout)
+    return sock
+
+
+def roundtrip(req, host, port, timeout):
+    sock = connect(host, port, timeout)
+    try:
+        payload = json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n"
+        sock.sendall(payload)
+        chunks = []
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            if chunk.endswith(b"\n"):
+                break
+            if sum(len(c) for c in chunks) > 8 << 20:
+                raise RuntimeError("response too large")
+        raw = b"".join(chunks).strip()
+        if not raw:
+            raise RuntimeError("empty response from daemon")
+        return json.loads(raw.decode("utf-8", "replace"))
+    finally:
+        sock.close()
+
+
+def write_out(stream, data, b64):
+    if b64:
+        stream.buffer.write(base64.b64decode(data or ""))
+    else:
+        stream.write(data or "")
+    stream.flush()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="dsh-root",
+        description="Run a command as root through the DSH Go root channel.",
+    )
+    parser.add_argument("--host", default=DEFAULT_HOST, help="daemon host (default 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="daemon port (default 18787)")
+    parser.add_argument("-t", "--timeout", type=float, default=DEFAULT_TIMEOUT,
+                        help="timeout in seconds (default 30)")
+    parser.add_argument("--cwd", help="working directory on the Android side")
+    parser.add_argument("--stdin", help="text passed to the command's stdin")
+    parser.add_argument("--json", action="store_true", help="print the raw JSON response")
+    parser.add_argument("-q", "--quiet", action="store_true", help="do not print stderr output")
+    parser.add_argument("--base64", action="store_true",
+                        help="request base64 output (useful for binary data)")
+    parser.add_argument("--status", action="store_true", help="only check the channel")
+    parser.add_argument("cmd", nargs=argparse.REMAINDER,
+                        help="command to run; quote it as one argument")
+    args = parser.parse_args(argv)
+
+    cmd = list(args.cmd)
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    is_status = args.status or cmd == ["status"]
+
+    if is_status:
+        req = {"op": "ping"}
+    else:
+        command = " ".join(cmd).strip()
+        if not command:
+            parser.error("no command given; use 'dsh-root status' or dsh-root '<command>'")
+        req = {"op": "exec", "cmd": command, "timeout_ms": int(args.timeout * 1000)}
+        if args.cwd:
+            req["cwd"] = args.cwd
+        if args.stdin is not None:
+            req["stdin"] = args.stdin
+        if args.base64:
+            req["base64"] = True
+
+    token = os.environ.get("DSH_ROOT_TOKEN", "")
+    if token:
+        req["token"] = token
+
+    try:
+        resp = roundtrip(req, args.host, args.port, args.timeout + 30.0)
+    except (ConnectionRefusedError, socket.timeout, OSError) as exc:
+        print("dsh-root: 连不上 root 通道 %s:%d（%s）" % (args.host, args.port, exc),
+              file=sys.stderr)
+        print("dsh-root: 请确认模块已安装并重启，或在 root 管理器里查看 /data/adb/dsh-root/rootd.log",
+              file=sys.stderr)
+        return 255
+
+    if args.json:
+        json.dump(resp, sys.stdout, ensure_ascii=False, indent=2)
+        sys.stdout.write("\n")
+        return 0 if resp.get("ok") else 255
+
+    if is_status and resp.get("ok"):
+        allowed = ",".join(str(u) for u in resp.get("allowed_uids", []))
+        print("dsh-root: ok %s pid=%s uptime=%ss uid=%s allowed=[%s]" % (
+            resp.get("version", "?"),
+            resp.get("pid", "?"),
+            resp.get("uptime_s", 0),
+            resp.get("client_uid", "?"),
+            allowed,
+        ))
+        return 0
+
+    if not resp.get("ok"):
+        print("dsh-root: " + resp.get("error", "request failed"), file=sys.stderr)
+        return 255
+
+    write_out(sys.stdout, resp.get("stdout", ""), resp.get("b64", False))
+    if not args.quiet:
+        write_out(sys.stderr, resp.get("stderr", ""), resp.get("b64", False))
+
+    if resp.get("timed_out"):
+        print("dsh-root: 命令超时，已被终止", file=sys.stderr)
+        return 124
+    if resp.get("truncated"):
+        print("dsh-root: 输出过大，已截断", file=sys.stderr)
+    return int(resp.get("exit_code", 0))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

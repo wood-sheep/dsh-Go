@@ -41,10 +41,21 @@ enum RuntimeOption { local, remote, tavern }
 /// person picks one. A build without the native runtime
 /// ([LocalRuntimeState.available]) greys 本机 out and goes on with 远程主机.
 class RuntimeChoiceView extends ConsumerStatefulWidget {
-  const RuntimeChoiceView({super.key, required this.onLocal, required this.onRemote, this.onTavern, this.leading});
+  const RuntimeChoiceView({
+    super.key,
+    required this.onLocal,
+    required this.onRemote,
+    this.onTavern,
+    this.leading,
+    this.onSelectBackend,
+  });
 
   final VoidCallback onLocal;
   final VoidCallback onRemote;
+
+  /// Applies the local backend before leaving for the install: true = Droidspaces,
+  /// false = proot. Returning false keeps the choice on screen.
+  final Future<bool> Function(bool useDroidspaces)? onSelectBackend;
 
   /// 和角色聊天 (first run only): 酒馆, with nothing installed. Null: no such
   /// card, and the question stays where DSH runs.
@@ -59,6 +70,8 @@ class RuntimeChoiceView extends ConsumerStatefulWidget {
 
 class _RuntimeChoiceViewState extends ConsumerState<RuntimeChoiceView> {
   RuntimeOption? _picked;
+  bool? _droidspaces;
+  bool _applying = false;
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +89,30 @@ class _RuntimeChoiceViewState extends ConsumerState<RuntimeChoiceView> {
         : RuntimeOption.remote;
     final onTavern = widget.onTavern;
     final colors = DshColors.of(context);
+    final droidspaces = _droidspaces ?? ref.watch(localRuntimeProvider.select((s) => s.status.droidspacesEngineEnabled));
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+
+    Future<void> leave() async {
+      if (widget.onSelectBackend case final select? when selected == RuntimeOption.local) {
+        setState(() => _applying = true);
+        final ok = await select(droidspaces);
+        if (!mounted) return;
+        setState(() => _applying = false);
+        if (!ok) return;
+      }
+      if (!mounted) return;
+      switch (selected) {
+        case RuntimeOption.local:
+          widget.onLocal();
+          break;
+        case RuntimeOption.remote:
+          widget.onRemote();
+          break;
+        case RuntimeOption.tavern:
+          onTavern?.call();
+          break;
+      }
+    }
 
     final String localDetail;
     var localWarn = false;
@@ -109,6 +146,36 @@ class _RuntimeChoiceViewState extends ConsumerState<RuntimeChoiceView> {
           selected: selected == RuntimeOption.local,
           onTap: available ? () => setState(() => _picked = RuntimeOption.local) : null,
         ),
+        if (selected == RuntimeOption.local && available) ...[
+          const SizedBox(height: 10),
+          SegmentedButton<bool>(
+            key: const ValueKey('local-backend'),
+            segments: [
+              ButtonSegment(
+                value: false,
+                label: Text(zh ? 'proot 兼容' : 'proot'),
+                icon: const Icon(Icons.shield_outlined, size: 18),
+              ),
+              ButtonSegment(
+                value: true,
+                label: const Text('Droidspaces'),
+                icon: const Icon(Icons.inventory_2_outlined, size: 18),
+              ),
+            ],
+            selected: {droidspaces},
+            showSelectedIcon: false,
+            onSelectionChanged: _applying
+                ? null
+                : (values) => setState(() => _droidspaces = values.first),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            droidspaces
+                ? (zh ? 'Droidspaces 7.2+、需要 Root；使用独立运行环境。' : 'Droidspaces 7.2+, root required; uses an isolated runtime.')
+                : (zh ? 'proot 免 Root，兼容性优先；可随时在开发者选项切换。' : 'proot needs no root and is the compatibility default; switch later in developer options.'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+          ),
+        ],
         const SizedBox(height: RuntimeOptionCard.gap),
         RuntimeOptionCard(
           key: const ValueKey('runtime-option-remote'),
@@ -133,12 +200,10 @@ class _RuntimeChoiceViewState extends ConsumerState<RuntimeChoiceView> {
         const Spacer(flex: 2),
         const SizedBox(height: 24),
         FilledButton(
-          onPressed: switch (selected) {
-            RuntimeOption.local => widget.onLocal,
-            RuntimeOption.remote => widget.onRemote,
-            RuntimeOption.tavern => onTavern,
-          },
-          child: Text(l10n.commonContinue),
+          onPressed: _applying ? null : () => leave(),
+          child: _applying
+              ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(l10n.commonContinue),
         ),
       ],
     );

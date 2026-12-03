@@ -32,6 +32,8 @@ The container mounts tmpfs over `/tmp`. Launch logs, the startup token, supervis
 
 Inside the container DSH runs as real root (UID 0). On host networking, the phone relay's abstract-socket peer is therefore UID 0 rather than the App UID. `PhoneBridge` admits UID 0 **only** when the Droidspaces backend is selected, and still requires the per-launch hello token. proot, direct and tawcroot keep the same-UID rule. Do not make UID 0 unconditional.
 
+The host root channel listens on `127.0.0.1:18787` and also admits UID 0. Because the container shares host loopback, container root can use it directly. Every Droidspaces start copies the `dsh-root` guest client to `/usr/local/bin/dsh-root` so the agent has the same command as in proot. This is deliberate full host-root access, not a privilege boundary: treat every process in the Droidspaces container as trusted host root. `/sdcard` is mounted through `--enable-android-storage`; `/data` is not mounted directly and is reached through `dsh-root`.
+
 Start/stop replies are reconciled. An incomplete transport, timeout or missing response is unknown, not success. A successful container start is not DSH readiness; a container stop requires a later PID check. The engine stop path validates the guest PID's executable identity before signalling it. Reset refuses to delete a rootfs when container cleanup is unconfirmed.
 
 ## Update and compatibility contract
@@ -75,6 +77,7 @@ Verified on the device workspace on 2026-12-03:
 - The test App started DSH inside container `dsh-go-<test uid>` on host networking. The startup token was read automatically after the tmpfs path fix (31 s first start, 23 s restart); stop returned the UI to 已停止 and left no running test container.
 - Turning the Droidspaces switch off and on again persisted `droidspacesEngine=true`, restarted the broker and started cleanly without an install-failure notice after the root-response parser fix.
 - Phone MCP from container UID 0 completed `initialize` and `tools/list` against the live bridge with no UID-0 refusals after the bridge fix. proot/tawcroot still use the same-UID rule.
+- The container-side `dsh-root` client reached the host root channel: `dsh-root status` returned v1.0.0, `id` was Android UID 0, `getprop ro.product.model` returned `SCMR-W09`, and `/sdcard` was readable. The client is now installed by every Droidspaces start from an app asset.
 - Switching the backend off and starting again exercised the tawcroot → proot fallback chain. The test package's proot rootfs was itself incomplete from an earlier interrupted reinstall, so proot exited with a missing `/usr/bin/env`; this is test-data damage, not a backend regression. The release App's proot runtime was not touched.
 - The release App and its running engine stayed on port 3080 throughout; the test engine used 3081. Test-only files were kept outside the release App's data directory, and the temporary root-channel UID allowlist was restored afterwards.
 
