@@ -89,7 +89,7 @@ class _RuntimeChoiceViewState extends ConsumerState<RuntimeChoiceView> {
         : RuntimeOption.remote;
     final onTavern = widget.onTavern;
     final colors = DshColors.of(context);
-    final droidspaces = _droidspaces ?? ref.watch(localRuntimeProvider.select((s) => s.status.droidspacesEngineEnabled));
+    final droidspaces = _droidspaces ?? ref.watch(localRuntimeProvider.select((s) => s.status.droidspacesEngineEnabled)) ?? false;
     final zh = Localizations.localeOf(context).languageCode == 'zh';
 
     Future<void> leave() async {
