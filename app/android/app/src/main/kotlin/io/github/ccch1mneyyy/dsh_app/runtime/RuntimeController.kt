@@ -655,7 +655,9 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
                 val storage = pendingPhoneStorage && PhoneStorage.isGranted(app) && PhoneStorage.binds().isNotEmpty()
                 PhoneStorage.syncShortcut(installer.rootfs, storage)
                 // Phone control: bridge up and guest files written before DSH starts; off in safe mode.
-                val phone = PhoneControl.get(app).prepareLaunch(installer.rootfs, safe) { log(it, "system") }
+                val phone = PhoneControl.get(app).prepareLaunch(
+                    installer.rootfs, safe, { log(it, "system") }, containerRoot = droidspacesEngineEnabled(),
+                )
                 val searchOverlay = !safe && SessionSearchGuest.writeFiles(installer.rootfs)
                 if (!safe && !searchOverlay) {
                     log("[dsh-app] message search overlay not written; searching matches titles only", "system")

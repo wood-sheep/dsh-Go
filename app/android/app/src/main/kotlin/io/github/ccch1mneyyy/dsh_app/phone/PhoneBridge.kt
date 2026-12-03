@@ -26,9 +26,11 @@ import kotlin.concurrent.thread
  * connects to. proot passes abstract addresses through untranslated (filesystem socket paths are
  * rewritten into the rootfs and may exceed sun_path), so a Node process inside proot reaches it.
  *
- * Every connection must come from this app's uid (SO_PEERCRED) and start with a hello line
- * carrying this launch's token; then it is MCP over newline-delimited JSON-RPC, served by
- * [McpServer]. A per-launch random socket name keeps other apps from squatting it.
+ * Every connection must come from this app's uid (SO_PEERCRED), or from uid 0 when the
+ * Droidspaces backend explicitly opts in, and start with a hello line carrying this launch's
+ * token; then it is MCP over newline-delimited JSON-RPC, served by [McpServer]. A per-launch
+ * random socket name keeps other apps from squatting it. Container root is host root on a
+ * shared network namespace, so the token remains mandatory.
  *
  * Fallback: loopback TCP + token, opened only when asked (see [PhoneControl]); the
  * peer uid is checked through /proc/net/tcp when readable. Any app can reach loopback, so this
@@ -54,6 +56,7 @@ class PhoneBridge(
     private val calls = Executors.newCachedThreadPool { r -> Thread(r, "dsh-phone-call").apply { isDaemon = true } }
     private val slots = Semaphore(MAX_CONNECTIONS)
     private val authed = AtomicInteger()
+    @Volatile private var allowContainerRoot = false
 
     @Volatile var endpoint: PhoneGuest.Endpoint? = null
         private set
@@ -64,8 +67,9 @@ class PhoneBridge(
 
     /** Binds a fresh abstract socket (and TCP when [withTcp]); returns what the relay needs. */
     @Synchronized
-    fun start(withTcp: Boolean): PhoneGuest.Endpoint {
+    fun start(withTcp: Boolean, allowRootPeer: Boolean = false): PhoneGuest.Endpoint {
         stop()
+        allowContainerRoot = allowRootPeer
         val token = hex(32)
         var name: String? = null
         var lastError: Exception? = null
@@ -102,7 +106,7 @@ class PhoneBridge(
         if (ep.tcpPort != null) return ep
         val s = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         tcp = s
-        val next = ep.copy(tcpPort = s.localPort)
+        val next = ep.copy(tcpPort = s.localPort) // addTcp inherits allowContainerRoot from start
         endpoint = next
         thread(name = "dsh-phone-accept-tcp", isDaemon = true) { acceptTcp(s, ep.token) }
         log("[dsh-app] phone bridge: added loopback fallback on 127.0.0.1:${s.localPort}")
@@ -113,6 +117,7 @@ class PhoneBridge(
     fun stop() {
         if (!running && local == null && tcp == null) return
         running = false
+        allowContainerRoot = false
         endpoint = null
         local?.let { s ->
             // close() alone doesn't wake accept() on every Android version: shut the fd down first.
@@ -147,7 +152,7 @@ class PhoneBridge(
             } catch (_: Exception) {
                 -1
             }
-            if (uid != Process.myUid()) {
+            if (uid != Process.myUid() && !(allowContainerRoot && uid == 0)) {
                 log("[dsh-app] phone bridge: refused a connection from uid $uid")
                 runCatching { sock.close() }
                 continue
@@ -169,7 +174,7 @@ class PhoneBridge(
                 return
             }
             val uid = loopbackPeerUid(sock.port, s.localPort)
-            if (uid != null && uid != Process.myUid()) {
+            if (uid != null && uid != Process.myUid() && !(allowContainerRoot && uid == 0)) {
                 log("[dsh-app] phone bridge: refused a tcp connection from uid $uid")
                 runCatching { sock.close() }
                 continue

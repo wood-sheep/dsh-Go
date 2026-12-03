@@ -93,7 +93,8 @@ object DroidspacesBrokerInstaller {
         DSH_SERVICE
         chmod 0644 '$module/module.prop'
         chmod 0700 '$module/post-fs-data.sh' '$module/service.sh'
-        sh '$module/service.sh'
+        sh '$module/service.sh' || true
+        exit 0
     """.trimIndent()
         .replace("__POST_FS_DATA__", postFsData)
         .replace("__SERVICE_SCRIPT__", service)
