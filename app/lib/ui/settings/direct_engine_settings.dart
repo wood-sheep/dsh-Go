@@ -114,7 +114,8 @@ class _DirectEngineSettingsState extends ConsumerState<DirectEngineSettings> {
     try {
       if (value) await ref.read(runtimeBridgeProvider).installDroidspacesBroker();
       await ref.read(runtimeBridgeProvider).setDroidspacesEngine(value);
-    } catch (_) {
+    } catch (error) {
+      debugPrint('droidspaces change failed: $error');
       if (mounted) showBriefNotice(context, context.l10n.phoneDirectChangeFailed);
     } finally {
       if (mounted) setState(() => _saving = false);

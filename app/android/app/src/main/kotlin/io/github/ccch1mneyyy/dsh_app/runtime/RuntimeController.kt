@@ -231,13 +231,19 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
         ensureDroidspacesBrokerToken()
         worker.execute {
             val result = runCatching { DroidspacesBrokerInstaller.install(app) }
+            result.exceptionOrNull()?.let { note("[dsh-app] broker install failed: ${it.message}") }
             main.post { onDone(result.getOrDefault(emptyMap()), result.exceptionOrNull()) }
         }
     }
 
     /** Selects an isolated Droidspaces installation; never rewrites the proot runtime. */
     @Synchronized fun setDroidspacesEngine(enabled: Boolean) {
-        check(process == null && phase !in setOf(Phase.STARTING, Phase.RUNNING, Phase.STOPPING, Phase.INSTALLING) && !resetting) { "stop the engine before changing its launch method" }
+        try {
+            check(process == null && phase !in setOf(Phase.STARTING, Phase.RUNNING, Phase.STOPPING, Phase.INSTALLING) && !resetting) { "stop the engine before changing its launch method" }
+        } catch (error: IllegalStateException) {
+            note("[dsh-app] Droidspaces launch method rejected: ${error.message}")
+            throw error
+        }
         if (enabled) ensureDroidspacesBrokerToken()
         val edit = prefs.edit().putBoolean(K_DROIDSPACES_ENGINE, enabled)
         if (enabled) {
