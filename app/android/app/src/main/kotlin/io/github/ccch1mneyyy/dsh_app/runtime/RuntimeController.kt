@@ -295,7 +295,8 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
               [ -n "${'$'}n" ] && [ -d "${'$'}r/root/.dsh" ] && printf '%s|%s\n' "${'$'}n" "${'$'}r"
             done
         """.trimIndent()
-        val result = DroidspacesRootTransport().execute(listOf("/system/bin/sh", "-c", script), null, 30_000)
+        val result = DroidspacesRootTransport(directArgv = true)
+            .execute(listOf("/system/bin/sh", "-s"), script, 30_000)
         if (result.exitCode != 0 || !result.complete) return emptyList()
         val known = profiles.all().map { it.containerName }.toSet()
         return result.stdout.lineSequence()
