@@ -153,12 +153,12 @@ class _RuntimeChoiceViewState extends ConsumerState<RuntimeChoiceView> {
             segments: [
               ButtonSegment(
                 value: false,
-                label: Text(zh ? 'proot 兼容' : 'proot'),
+                label: Text(zh ? '无容器 · proot' : 'proot · no container'),
                 icon: const Icon(Icons.shield_outlined, size: 18),
               ),
               ButtonSegment(
                 value: true,
-                label: const Text('Droidspaces'),
+                label: Text(zh ? 'Droidspaces 容器' : 'Droidspaces container'),
                 icon: const Icon(Icons.inventory_2_outlined, size: 18),
               ),
             ],
@@ -171,8 +171,8 @@ class _RuntimeChoiceViewState extends ConsumerState<RuntimeChoiceView> {
           const SizedBox(height: 6),
           Text(
             droidspaces
-                ? (zh ? 'Droidspaces 7.2+、需要 Root；使用独立运行环境。' : 'Droidspaces 7.2+, root required; uses an isolated runtime.')
-                : (zh ? 'proot 免 Root，兼容性优先；可随时在开发者选项切换。' : 'proot needs no root and is the compatibility default; switch later in developer options.'),
+                ? (zh ? 'Droidspaces 7.2+、需要 Root；会新建独立容器，约多占 900 MB。' : 'Droidspaces 7.2+, root required; creates an isolated container and about 900 MB more.')
+                : (zh ? '无容器，免 Root，兼容性优先；之后可在「本机引擎」切换。' : 'No container, no root, compatibility first; switch later in Local engine.'),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.textTertiary),
           ),
         ],

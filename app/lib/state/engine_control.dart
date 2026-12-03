@@ -42,6 +42,25 @@ abstract final class EngineControl {
     }
   }
 
+  /// Switches between proot and the managed Droidspaces container, then starts
+  /// the engine again. The caller owns the confirmation and progress UI.
+  static Future<void> switchLaunchLocation(ProviderContainer container, {required bool droidspaces}) async {
+    final current = container.read(localRuntimeProvider).status.droidspacesEngineEnabled == true;
+    if (current == droidspaces) return;
+    if (!await _stopAndWait(container)) throw PlatformException(code: 'runtime_not_stopped');
+    final bridge = container.read(runtimeBridgeProvider);
+    if (droidspaces) await bridge.installDroidspacesBroker();
+    await bridge.setDroidspacesEngine(droidspaces);
+    try {
+      await _restart(container);
+    } catch (_) {
+      // The target backend never came up: leave the engine stopped on the old
+      // choice instead of pretending the switch succeeded.
+      await bridge.setDroidspacesEngine(current);
+      rethrow;
+    }
+  }
+
   /// Starts the engine unless it is already starting or running.
   static Future<void> ensureStarted(ProviderContainer container) async {
     final phase = container.read(localRuntimeProvider).status.phase;
