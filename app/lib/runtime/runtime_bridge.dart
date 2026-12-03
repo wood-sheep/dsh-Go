@@ -757,8 +757,13 @@ class RuntimeBridge {
   Future<void> setDroidspacesEngine(bool enabled) => _methods.invokeMethod<void>('setDroidspacesEngine', {'enabled': enabled});
 
   /// App-managed Droidspaces containers. All calls require a stopped engine.
-  Future<List<Map<Object?, Object?>>> listExistingDroidspaces() async =>
-      await _methods.invokeListMethod<Object?>('listExistingDroidspaces')?.cast<Map<Object?, Object?>>() ?? const [];
+  Future<List<Map<Object?, Object?>>> listExistingDroidspaces() async {
+    final list = await _methods.invokeListMethod<Object?>('listExistingDroidspaces') ?? const [];
+    return [
+      for (final value in list)
+        if (value is Map) value.cast<Object?, Object?>(),
+    ];
+  }
 
   Future<DroidspacesProfile> adoptDroidspacesContainer({
     required String name,
