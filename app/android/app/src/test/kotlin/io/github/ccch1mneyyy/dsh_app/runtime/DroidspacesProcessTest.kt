@@ -42,12 +42,12 @@ class DroidspacesProcessTest {
                 "pid" in argv -> result(0, "NONE\n")
                 "run" in argv && "/var/lib/dsh-app/droidspaces-launch.sh" in argv -> {
                     launchScript = File(root, "var/lib/dsh-app/droidspaces-launch.sh").readText()
-                    File(root, "tmp/dsh-droidspaces.log").writeText("listening at http://127.0.0.1:3080?token=test-token\n")
+                    File(root, "var/lib/dsh-app/dsh-droidspaces.log").writeText("listening at http://127.0.0.1:3080?token=test-token\n")
                     launchReply ?: result(0)
                 }
                 "run" in argv -> {
                     if (writeExitOnSignal && "TERM" in argv.joinToString(" ")) {
-                        File(root, "tmp/dsh-droidspaces.exit").writeText("143\n")
+                        File(root, "var/lib/dsh-app/dsh-droidspaces.exit").writeText("143\n")
                     }
                     result(0)
                 }
@@ -86,7 +86,7 @@ class DroidspacesProcessTest {
             assertTrue(transport.calls.first { "start" in it }.contains("--init=/var/lib/dsh-app/droidspaces-init"))
             assertTrue(transport.calls.first { "start" in it }.contains("--reset"))
 
-            File(root, "tmp/dsh-droidspaces.exit").writeText("0\n")
+            File(root, "var/lib/dsh-app/dsh-droidspaces.exit").writeText("0\n")
             assertTrue(listener.exited.await(2, TimeUnit.SECONDS))
             assertEquals(0, listener.code)
             assertTrue(process.awaitExit(2_000))
@@ -114,7 +114,7 @@ class DroidspacesProcessTest {
             process.stop()
             val deadline = System.currentTimeMillis() + 2_000
             while (transport.calls.none { "TERM" in it.joinToString(" ") } && System.currentTimeMillis() < deadline) Thread.sleep(10)
-            File(root, "tmp/dsh-droidspaces.exit").writeText("143\n")
+            File(root, "var/lib/dsh-app/dsh-droidspaces.exit").writeText("143\n")
             assertTrue(listener.exited.await(2, TimeUnit.SECONDS))
             assertEquals(143, listener.code)
             val signal = transport.calls.last { "run" in it }.joinToString(" ")

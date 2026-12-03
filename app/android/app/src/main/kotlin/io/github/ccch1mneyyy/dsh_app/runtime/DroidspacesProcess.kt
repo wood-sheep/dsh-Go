@@ -370,9 +370,10 @@ class DroidspacesProcess(
     }
 
     companion object {
-        private const val LOG_PATH = "tmp/dsh-droidspaces.log"
-        private const val EXIT_PATH = "tmp/dsh-droidspaces.exit"
-        private const val SUPERVISOR_PATH = "tmp/dsh-droidspaces.supervisor"
+        // /tmp is a tmpfs inside the container and invisible from the host app.
+        private const val LOG_PATH = "var/lib/dsh-app/dsh-droidspaces.log"
+        private const val EXIT_PATH = "var/lib/dsh-app/dsh-droidspaces.exit"
+        private const val SUPERVISOR_PATH = "var/lib/dsh-app/dsh-droidspaces.supervisor"
         private const val LAUNCH_PATH = "var/lib/dsh-app/droidspaces-launch.sh"
         private const val INIT_PATH = "var/lib/dsh-app/droidspaces-init"
         private const val TOKEN_TIMEOUT_MS = 180_000L
