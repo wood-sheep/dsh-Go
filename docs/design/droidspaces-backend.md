@@ -14,13 +14,16 @@ The Droidspaces runtime is installed under `filesDir/runtime-droidspaces`. The e
 
 The production transport is `127.0.0.1:18788` (`runtime/droidspaces/broker`). The broker:
 
-- authenticates the Android UID and an App-private token;
+- authenticates the calling UID through `allow_uids` **or** its current package UID through `allow_packages`, plus an App-private token;
 - accepts only an argv array whose executable is `/data/local/Droidspaces/bin/droidspaces`;
 - executes it directly with a clean environment and `/` as cwd, never through a shell;
 - limits argv, time and output, and marks timeouts/truncation explicitly;
 - never receives DSH credentials in argv. The short-lived guest launch script carries environment values and is deleted after launch.
 
 The older generic root command protocol remains supported only as a development transport. It is not the production boundary and must not be exposed to the guest.
+
+Package authorization is the durable path. The broker resolves `allow_packages` from `/data/system/packages.list` on every request, so uninstalling/reinstalling an app (which changes its UID) does not require a config edit. The two DSH package names are also compiled in as fallbacks so an older installer that rewrites the config with only `allow_uids` cannot lock the app out. The host root channel uses the same `allow_packages` list; rootd resolves it at startup, while the broker refreshes per request. Keep both package names in the root config and keep only a fallback UID for the production app.
+
 
 ## Container policy
 
@@ -77,6 +80,8 @@ Verified on the device workspace on 2026-12-03:
 - The first-run 本机 choice now offers `无容器 · proot` and `Droidspaces 容器` side by side; choosing Droidspaces installs the broker before the isolated runtime.
 - 设置 → 本机引擎 now has a 运行位置 row. It opens a sheet for proot and every App-managed Droidspaces container, with new/rename/delete/stop actions; switching confirms before stopping a running engine, then switches and restarts it. The default container is migrated as profile `default`; additional containers get their own `runtime-ds-<id>` rootfs. The sheet, default-list and proot→Droidspaces activation were checked on device; the old developer-options Droidspaces switch is gone.
 - Create, activate, rename, stop and delete were exercised on device with the engine stopped: a second profile was created with its own `runtime-ds-<id>` rootfs, started as `dsh-go-<uid>-<id>`, renamed, stopped, switched back to `default`, and deleted from the profile list. Deleting exposed a real issue: the container writes as root, so app-side deletion left the rootfs behind; deletion now finishes through the root channel and keeps the profile if cleanup fails.
+
+Package authorization was exercised by uninstalling and reinstalling the test app (UID `10296` -> `10297`) with the broker configured as `allow_uids: []` and `allow_packages: [test, production]`; the container still started. The broker code resolves package UIDs per request and has a unit test that changes the UID behind a stable package name.
 
 Existing-container discovery and adoption were also exercised on the final APK. `adopt-test` was discovered from `/data/local/Droidspaces/Containers/*/container.config`, adopted as an external profile backed by a symlink to the original `runtime-droidspaces/rootfs`, activated and started (`adopt-test`), switched back to `default`, then deleted. Deleting the external profile removed only `runtime-ext-<id>` and left the original rootfs intact. Discovery reads the configs directly as the app UID, so it does not depend on the root channel. The home `本机` chip opens the host sheet with a `运行位置` section; discovery/creation actions are refused while the engine is running.
 - The test App started DSH inside container `dsh-go-<test uid>` on host networking. The startup token was read automatically after the tmpfs path fix (31 s first start, 23 s restart); stop returned the UI to 已停止 and left no running test container.
