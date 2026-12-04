@@ -74,6 +74,31 @@ func TestStatusAndAuthorization(t *testing.T) {
 	}
 }
 
+func TestPackageAuthorizationFollowsReinstall(t *testing.T) {
+	packages := filepath.Join(t.TempDir(), "packages.list")
+	if err := os.WriteFile(packages, []byte("io.github.ccch1mneyyy.dsh_app.test 10296 0 /data/user/0/io.github.ccch1mneyyy.dsh_app.test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newServer(config{AllowPackages: []string{"io.github.ccch1mneyyy.dsh_app.test"}, Token: "secret"}, filepath.Join(t.TempDir(), "config.json"))
+	srv.packagesPath = packages
+	if resp := srv.handleRequest(request{Op: "status"}, 10296); resp.Error != "" {
+		t.Fatalf("package uid was rejected: %#v", resp)
+	}
+	if resp := srv.handleRequest(request{Op: "status"}, 2000); resp.Error == "" {
+		t.Fatal("unrelated uid was accepted")
+	}
+	// Reinstalling the app changes its UID; the package name stays the same.
+	if err := os.WriteFile(packages, []byte("io.github.ccch1mneyyy.dsh_app.test 10297 0 /data/user/0/io.github.ccch1mneyyy.dsh_app.test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if resp := srv.handleRequest(request{Op: "status"}, 10297); resp.Error != "" {
+		t.Fatalf("new package uid was rejected: %#v", resp)
+	}
+	if resp := srv.handleRequest(request{Op: "status"}, 10296); resp.Error == "" {
+		t.Fatal("old package uid was still accepted")
+	}
+}
+
 func TestExecRequiresToken(t *testing.T) {
 	newTestServer := func(token string) (*server, *bool) {
 		srv := newServer(config{AllowUIDs: []int{10175}, Token: token}, filepath.Join(t.TempDir(), "config.json"))

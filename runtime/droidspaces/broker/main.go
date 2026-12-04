@@ -16,10 +16,16 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
+
+var builtinAllowPackages = []string{
+	"io.github.ccch1mneyyy.dsh_app",
+	"io.github.ccch1mneyyy.dsh_app.test",
+}
 
 const (
 	defaultListen     = "127.0.0.1:18788"
@@ -35,8 +41,9 @@ const (
 var buildVersion = "dev"
 
 type config struct {
-	AllowUIDs []int  `json:"allow_uids"`
-	Token     string `json:"token"`
+	AllowUIDs     []int    `json:"allow_uids"`
+	AllowPackages []string `json:"allow_packages"`
+	Token         string   `json:"token"`
 }
 
 type request struct {
@@ -62,6 +69,7 @@ type response struct {
 type server struct {
 	cfg          config
 	allowed      map[int]struct{}
+	packagesPath string
 	procNetPaths []string
 	auditPath    string
 	run          func([]string, *string, time.Duration) response
@@ -130,10 +138,45 @@ func newServer(cfg config, configPath string) *server {
 	return &server{
 		cfg:          cfg,
 		allowed:      allowed,
+		packagesPath: "/data/system/packages.list",
 		procNetPaths: []string{"/proc/net/tcp", "/proc/net/tcp6"},
 		auditPath:    filepath.Join(filepath.Dir(configPath), "audit.log"),
 		run:          runArgv,
 	}
+}
+
+// authorized accepts a configured UID or a UID that currently belongs to one
+// of the configured package names. Package resolution is intentionally done
+// per request so reinstalling an app (which changes its UID) keeps working.
+func (s *server) authorized(uid int) bool {
+	if _, ok := s.allowed[uid]; ok {
+		return true
+	}
+	data, err := os.ReadFile(s.packagesPath)
+	if err != nil {
+		return false
+	}
+	names := append(append([]string{}, s.cfg.AllowPackages...), builtinAllowPackages...)
+	wanted := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		if name != "" {
+			wanted[name] = struct{}{}
+		}
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		if _, ok := wanted[fields[0]]; !ok {
+			continue
+		}
+		parsed, err := strconv.Atoi(fields[1])
+		if err == nil && parsed == uid {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *server) serve(ln net.Listener) error {
@@ -200,7 +243,7 @@ func readRequest(r io.Reader) (request, error) {
 }
 
 func (s *server) handleRequest(req request, uid int) response {
-	if _, ok := s.allowed[uid]; !ok {
+	if !s.authorized(uid) {
 		return response{Error: "unauthorized uid " + strconv.Itoa(uid), ClientUID: uid}
 	}
 	switch req.Op {

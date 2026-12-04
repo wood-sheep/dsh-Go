@@ -19,6 +19,7 @@ object DroidspacesBrokerInstaller {
         require(source.isFile && source.canExecute()) { "the bundled Droidspaces broker is missing" }
         val config = JSONObject()
             .put("allow_uids", org.json.JSONArray(listOf(android.os.Process.myUid())))
+            .put("allow_packages", org.json.JSONArray(listOf(context.packageName)))
             .put("token", token)
             .toString()
         fun raw(resource: Int) = context.resources.openRawResource(resource).bufferedReader().use { it.readText() }
