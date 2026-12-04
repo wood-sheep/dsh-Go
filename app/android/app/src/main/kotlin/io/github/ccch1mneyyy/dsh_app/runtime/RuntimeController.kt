@@ -287,31 +287,29 @@ class RuntimeController private constructor(private val app: Context) : EnginePr
 
     /** Existing Droidspaces containers whose rootfs carries the DSH Go marker. */
     fun listExistingDroidspaces(): List<Map<String, Any?>> {
-        val script = """
-            for f in /data/local/Droidspaces/Containers/*/container.config; do
-              [ -f "${'$'}f" ] || continue
-              n=${'$'}(sed -n 's/^name=//p' "${'$'}f" | head -n 1)
-              r=${'$'}(sed -n 's#^rootfs_path=##p' "${'$'}f" | head -n 1)
-              [ -n "${'$'}n" ] && [ -d "${'$'}r/root/.dsh" ] && printf '%s|%s\n' "${'$'}n" "${'$'}r"
-            done
-        """.trimIndent()
-        val result = DroidspacesRootTransport(directArgv = true)
-            .execute(listOf("/system/bin/sh", "-s"), script, 30_000)
-        if (result.exitCode != 0 || !result.complete) return emptyList()
+        val root = File("/data/local/Droidspaces/Containers")
+        if (!root.isDirectory) return emptyList()
         val known = profiles.all().map { it.containerName }.toSet()
-        return result.stdout.lineSequence()
-            .map { it.trim() }
-            .filter { it.contains('|') }
-            .map { line ->
-                val name = line.substringBefore('|')
-                val rootfs = line.substringAfter('|')
-                mapOf(
-                    "name" to name,
-                    "rootfs" to rootfs,
-                    "adopted" to (name in known),
-                )
+        return root.listFiles()
+            ?.asSequence()
+            ?.filter { it.isDirectory }
+            ?.mapNotNull { dir ->
+                val config = File(dir, "container.config")
+                if (!config.isFile) return@mapNotNull null
+                var name = ""
+                var rootfs = ""
+                config.useLines { lines ->
+                    for (line in lines) {
+                        if (line.startsWith("name=")) name = line.substringAfter('=').trim()
+                        if (line.startsWith("rootfs_path=")) rootfs = line.substringAfter('=').trim()
+                    }
+                }
+                if (name.isEmpty() || rootfs.isEmpty()) return@mapNotNull null
+                if (!File(rootfs, "root/.dsh").isDirectory) return@mapNotNull null
+                mapOf("name" to name, "rootfs" to rootfs, "adopted" to (name in known))
             }
-            .toList()
+            ?.toList()
+            .orEmpty()
     }
 
     @Synchronized fun adoptDroidspacesContainer(name: String, containerName: String, rootfsPath: String): Map<String, Any?> {
